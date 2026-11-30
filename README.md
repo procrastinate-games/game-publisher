@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   publish:
-    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v1
+    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v2
     secrets: inherit
 ```
 
@@ -32,14 +32,14 @@ jobs:
 | `post-build-command` | empty | Game checks after the build, e.g. browser regressions against `dist/`. |
 | `runs-on` | `ubuntu-latest` | Runner label. |
 | `node-version` | `24` | Node.js for the game build. |
-| `platform-ref` | `v1` | Ref of this repository's scripts. Keep it equal to the ref in `uses:`; change both only to test a branch. |
+| `platform-ref` | `v2` | Ref of this repository's scripts. Keep it equal to the ref in `uses:`; change both only to test a branch. |
 
 Example with game-specific checks:
 
 ```yaml
 jobs:
   publish:
-    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v1
+    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v2
     secrets: inherit
     with:
       test-command: npm run test:unit
@@ -57,16 +57,21 @@ Commands run as written in the calling repository; keep them in that repository'
 Local check before pushing, from the game repository:
 
 ```bash
-npx --yes github:procrastinate-games/game-publisher#v1
+npx --yes github:procrastinate-games/game-publisher#v2
 ```
 
 ## Releasing changes
 
-Games follow the `v1` tag. After a change lands on `main` and its tests pass, move the tag:
+Each game follows the version tag in its own `publish.yml`. Published tags are never moved. After a change lands on `main` and its tests pass, release the next version:
 
-```bash
-git tag -f v1 && git push -f origin v1
-```
+1. In the same change, set the `platform-ref` default in `.github/workflows/publish.yml` and the examples above to the new version.
+2. Tag the merged commit: `git tag v<N> <commit> && git push origin v<N>`.
+3. Move games one at a time by changing `@v<N-1>` to `@v<N>` in their `publish.yml`. To roll one game back, restore its previous version.
+
+| Version | Change |
+| --- | --- |
+| `v2` | Waits for authoritative DNS after connecting a new subdomain. |
+| `v1` | Initial version. |
 
 A change that would break existing games (a stricter schema, a new required input) goes out as `v2`; games move to it one by one.
 
