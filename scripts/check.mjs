@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Local pre-push check of game metadata, run from the game repository:
-//   npx --yes github:procrastinate-games/game-publisher#v1 [repository-name]
+//   npx --yes github:procrastinate-games/game-publisher#v2 [repository-name]
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { basename } from 'node:path';
