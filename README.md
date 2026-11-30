@@ -73,8 +73,6 @@ Each game follows the version tag in its own `publish.yml`. Published tags are n
 | `v2` | Waits for authoritative DNS after connecting a new subdomain. |
 | `v1` | Initial version. |
 
-A change that would break existing games (a stricter schema, a new required input) goes out as `v2`; games move to it one by one.
-
 ## Game addresses and discovery
 
 New template games set `useCustomDomain: true` in public/game.json. After publishing the tested Worker artifact, the workflow attaches `https://<repository-name>.procrastinate.games/` to `pg-<repository-name>` in the existing active platform zone, verifies the homepage and identical metadata over HTTPS, then refreshes the portal. Cloudflare manages DNS and TLS. The existing Workers Scripts Write organization token is used; no tokens are exposed to game client code. Conflicting Worker bindings fail rather than being replaced. DNS or certificate errors fail publication verification and must be investigated before retrying.
