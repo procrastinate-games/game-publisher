@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { stampManifest } from '../scripts/stamp-manifest.mjs';
+import { stampManifest, exportBuildEnv } from '../scripts/stamp-manifest.mjs';
 
 test('stamps only dist with package version and full GITHUB_SHA, replacing stale values', async () => {
   const root = await mkdtemp(join(tmpdir(), 'game-version-'));
@@ -50,8 +50,27 @@ test('stamps only dist with package version and full GITHUB_SHA, replacing stale
 
 test('workflow stamps the built artifact before validation and subsequent publishing checks', async () => {
   const workflow = await readFile(new URL('../.github/workflows/publish.yml', import.meta.url), 'utf8');
-  const stamp = workflow.indexOf('node "$PLATFORM/scripts/stamp-manifest.mjs"');
+  const exportEnv = workflow.indexOf('node "$PLATFORM/scripts/stamp-manifest.mjs" --env');
+  const stamp = workflow.indexOf('node "$PLATFORM/scripts/stamp-manifest.mjs"\n');
+  assert.ok(exportEnv > 0 && exportEnv < workflow.indexOf('run: npm run build'));
   assert.ok(workflow.indexOf('run: npm run build') < stamp);
   assert.ok(stamp < workflow.indexOf('- name: Validate built metadata'));
   assert.match(workflow, /name: Stamp published version and commit\n\s+if: steps.manifest.outputs.publish == 'true'/);
+  assert.match(workflow, /platform-ref:[\s\S]*default: v3/);
+});
+
+test('exportBuildEnv writes VITE_GAME_VERSION, VITE_GAME_COMMIT, and VITE_BUILD_DATE', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'game-env-'));
+  try {
+    const envFile = join(root, 'github.env');
+    await writeFile(join(root, 'package.json'), '{"version":"1.3.0"}\n');
+    const commit = 'a8f3c21' + '0'.repeat(33);
+    await exportBuildEnv({ root, commit, buildDate: '2026-12-02', envFile });
+    assert.equal(
+      await readFile(envFile, 'utf8'),
+      `VITE_BUILD_DATE=2026-12-02\nVITE_GAME_VERSION=1.3.0\nVITE_GAME_COMMIT=${commit}\n`,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
