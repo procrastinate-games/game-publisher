@@ -44,3 +44,19 @@ test('legacy manifests without supportedDevices stay valid', () => {
   const { supportedDevices, ...legacy } = draft;
   assert.doesNotThrow(() => validateManifest(legacy));
 });
+
+test('optional published version and commit enforce SemVer and full hex SHA', () => {
+  for (const version of ['0.0.0', '1.2.3', '1.2.3-rc.1+build.007', '1.2.3-0', '1.2.3-01a']) {
+    assert.doesNotThrow(() => validateManifest({ ...draft, version }));
+  }
+  for (const version of [null, 123, '', 'v1.2.3', '1.2', '01.2.3', '1.02.3', '1.2.03', '1.2.3-01', '1.2.3-rc.01', '1.2.3-', '1.2.3+', '1.2.3-a..b', '1.2.3\n']) {
+    assert.throws(() => validateManifest({ ...draft, version }), /version/);
+  }
+  for (const commit of ['a'.repeat(40), 'ABCDEF0123'.repeat(4)]) {
+    assert.doesNotThrow(() => validateManifest({ ...draft, commit }));
+  }
+  for (const commit of [null, 123, '', 'a'.repeat(7), 'a'.repeat(39), 'a'.repeat(41), 'g'.repeat(40), 'a'.repeat(39) + '\n']) {
+    assert.throws(() => validateManifest({ ...draft, commit }), /commit/);
+  }
+  assert.doesNotThrow(() => validateManifest(draft));
+});

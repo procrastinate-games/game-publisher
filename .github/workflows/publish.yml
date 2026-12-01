@@ -69,6 +69,9 @@ jobs:
         if: hashFiles('package.json') != '' && inputs.post-build-command != ''
         run: ${{ inputs.post-build-command }}
 
+      - name: Stamp published version and commit
+        if: steps.manifest.outputs.publish == 'true'
+        run: node "$PLATFORM/scripts/stamp-manifest.mjs"
       - name: Validate built metadata
         if: steps.manifest.outputs.publish == 'true'
         run: node "$PLATFORM/scripts/validate.mjs"

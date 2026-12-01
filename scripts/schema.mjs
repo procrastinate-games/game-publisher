@@ -1,6 +1,16 @@
+// SemVer 2.0.0: numeric core/prerelease identifiers cannot have leading zeroes.
+export function isValidVersion(value) {
+  return typeof value === 'string' && value === value.trim() && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?$/.test(value);
+}
+export function isValidCommit(value) {
+  return typeof value === 'string' && value.length === 40 && /^[0-9a-f]+$/i.test(value);
+}
+
 export function validateManifest(game, expectedSlug) {
   if (!game || typeof game !== 'object' || Array.isArray(game)) throw new Error('game.json must be an object');
   if (game.schemaVersion !== 1) throw new Error('Unsupported schemaVersion');
+  if (game.version !== undefined && !isValidVersion(game.version)) throw new Error('Invalid version (expected SemVer)');
+  if (game.commit !== undefined && !isValidCommit(game.commit)) throw new Error('Invalid commit (expected 40 hex characters)');
   if (!['draft', 'published', 'hidden'].includes(game.status)) throw new Error('Invalid status');
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(game.slug ?? '') || game.slug.length > 60) throw new Error('Invalid slug (maximum 60 characters)');
   // A template-derived repository starts with the template placeholder and is never deployed.
