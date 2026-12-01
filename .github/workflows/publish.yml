@@ -21,7 +21,7 @@ on:
       platform-ref:
         description: game-publisher ref for the platform scripts. Keep it equal to the ref in `uses:`.
         type: string
-        default: v2
+        default: v3
 
 jobs:
   publish:
@@ -59,6 +59,9 @@ jobs:
       - name: Install dependencies
         if: hashFiles('package.json') != ''
         run: npm ci
+      - name: Export build version metadata
+        if: hashFiles('package.json') != ''
+        run: node "$PLATFORM/scripts/stamp-manifest.mjs" --env
       - name: Game checks
         if: hashFiles('package.json') != '' && inputs.test-command != ''
         run: ${{ inputs.test-command }}
@@ -69,6 +72,9 @@ jobs:
         if: hashFiles('package.json') != '' && inputs.post-build-command != ''
         run: ${{ inputs.post-build-command }}
 
+      - name: Stamp published version and commit
+        if: steps.manifest.outputs.publish == 'true'
+        run: node "$PLATFORM/scripts/stamp-manifest.mjs"
       - name: Validate built metadata
         if: steps.manifest.outputs.publish == 'true'
         run: node "$PLATFORM/scripts/validate.mjs"
