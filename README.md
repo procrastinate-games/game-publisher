@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   publish:
-    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v5
+    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v6
     secrets: inherit
 ```
 
@@ -32,14 +32,14 @@ jobs:
 | `post-build-command` | empty | Game checks after the build, e.g. browser regressions against `dist/`. |
 | `runs-on` | `ubuntu-latest` | Runner label. |
 | `node-version` | `24` | Node.js for the game build. |
-| `platform-ref` | `v5` | Ref of this repository's scripts. Keep it equal to the ref in `uses:`; change both only to test a branch. |
+| `platform-ref` | `v6` | Ref of this repository's scripts. Keep it equal to the ref in `uses:`; change both only to test a branch. |
 
 Example with game-specific checks:
 
 ```yaml
 jobs:
   publish:
-    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v5
+    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v6
     secrets: inherit
     with:
       test-command: npm run test:unit
@@ -57,7 +57,7 @@ Commands run as written in the calling repository; keep them in that repository'
 Local check before pushing, from the game repository:
 
 ```bash
-npx --yes github:procrastinate-games/game-publisher#v5
+npx --yes github:procrastinate-games/game-publisher#v6
 ```
 
 ## Releasing changes
@@ -70,6 +70,7 @@ Each game follows the version tag in its own `publish.yml`. Published tags are n
 
 | Version | Change |
 | --- | --- |
+| `v6` | After a cloud restore the snippet drops the game's own `localStorage` writes until the page reloads, so a save written during unload cannot overwrite the restored progress (found on staging: tiny-town-merge saves on unload). |
 | `v5` | Cloud-save snapshots are sent at least every 45 s while a game keeps writing (games that autosave every few seconds never paused long enough for the 5 s debounce). |
 | `v4` | Injects the `pg-save` v1 cloud-save snapshot snippet into `dist/index.html` unless `cloudSaves: false` in `game.json`. |
 | `v3` | Stamps `dist/game.json` with `version`/`commit` and exports `VITE_GAME_VERSION`, `VITE_GAME_COMMIT`, `VITE_BUILD_DATE` before build/tests. |

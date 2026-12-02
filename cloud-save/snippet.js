@@ -63,7 +63,9 @@ function flush(){
 }
 // Debounce 5 s after the last write, but never wait more than 45 s while the game keeps writing.
 function dirty(){if(!passive&&!rel&&cloud){var n=+new Date();if(!fd)fd=n;tm=clr(tm);tm=setTimeout(flush,Math.max(0,Math.min(5000,fd+45000-n)));}}
-function hook(n,orig){sp[n]=function(){var r=orig.apply(this,arguments);try{if(this===W.localStorage)dirty();}catch(e){}return r;};}
+// After a restore, drop the game's own writes until the page reloads, so an unload save
+// cannot overwrite the restored progress.
+function hook(n,orig){sp[n]=function(){var m=0;try{m=this===W.localStorage;}catch(e){}if(m&&rel)return;var r=orig.apply(this,arguments);try{if(m)dirty();}catch(e){}return r;};}
 function enter(){
  if(cloud||passive)return;cloud=1;
  hook("setItem",oSet);hook("removeItem",oRem);hook("clear",oClr);
@@ -71,7 +73,7 @@ function enter(){
  W.addEventListener("pagehide",flush);flush();
 }
 function restore(d){
- if(passive||rel)return;
+ if(passive||rel||!cloud)return;
  var s=ls();if(!s)return fail();
  if(just){post("restore-skipped");return;}
  if(!d||typeof d!=="object"||Array.isArray(d))return;
