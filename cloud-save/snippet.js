@@ -72,7 +72,7 @@ function enter(){
 function restore(d){
  if(passive||rel)return;
  var s=ls();if(!s)return fail();
- try{if(W.sessionStorage.getItem(T+"restored")){post("restore-skipped");return;}}catch(e){return fail();}
+ if(just){post("restore-skipped");return;}
  if(!d||typeof d!=="object"||Array.isArray(d))return;
  try{
   oClr.call(s);
@@ -91,6 +91,8 @@ function onMsg(ev){
  else if(d.type===T+"restore")restore(d.data);
 }
 if(!sp||!ls())return fail();
+// Loop guard: block restore only during the load right after a restore.
+var just=0;try{var ss=W.sessionStorage;if(ss.getItem(T+"restored")){just=1;ss.removeItem(T+"restored");}}catch(e){}
 W.addEventListener("message",onMsg);
 mt=setTimeout(function(){if(!cloud)stop();},3000);
 post("hello");
