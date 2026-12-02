@@ -72,12 +72,12 @@ function enter(){
 function restore(d){
  if(passive||rel)return;
  var s=ls();if(!s)return fail();
- try{if(W.sessionStorage.getItem(T+"restored")){post("restore-skipped");return;}}catch(e){return fail();}
+ if(just){post("restore-skipped");return;}
  if(!d||typeof d!=="object"||Array.isArray(d))return;
  try{
+  oSet.call(W.sessionStorage,T+"restored","1");
   oClr.call(s);
   for(var k in d)if(({}).hasOwnProperty.call(d,k)&&typeof d[k]==="string")oSet.call(s,k,d[k]);
-  oSet.call(W.sessionStorage,T+"restored","1");
  }catch(e){return fail();}
  rel=1;++seq;tm=clr(tm);
  post("restored");W.location.reload();
@@ -91,6 +91,8 @@ function onMsg(ev){
  else if(d.type===T+"restore")restore(d.data);
 }
 if(!sp||!ls())return fail();
+// Loop guard: block restore only during the load right after a restore.
+var just=0;try{var ss=W.sessionStorage;if(ss.getItem(T+"restored")){just=1;ss.removeItem(T+"restored");}}catch(e){}
 W.addEventListener("message",onMsg);
 mt=setTimeout(function(){if(!cloud)stop();},3000);
 post("hello");

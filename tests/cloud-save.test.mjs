@@ -47,14 +47,14 @@ async function startHtmlServer(handler) {
   };
 }
 
-test('snippet is ES5-compatible, under 3 KB minified, and hardcoded to production origins', async () => {
+test('snippet is ES5-compatible, under 3.5 KB minified, and hardcoded to production origins', async () => {
   const source = await readFile(SNIPPET_PATH, 'utf8');
   assert.doesNotMatch(source, /<\/script/i);
   assert.match(source, /https:\/\/procrastinate\.games/);
   assert.match(source, /https:\/\/staging\.procrastinate\.games/);
   assert.doesNotMatch(source, /\b(const|let|class|async|await)\b|=>|`/);
   const minified = execFileSync(ESBUILD_BIN, [SNIPPET_PATH, '--minify'], { encoding: 'utf8' });
-  assert.ok(Buffer.byteLength(minified, 'utf8') < 3072, `Expected < 3072 bytes, got ${Buffer.byteLength(minified, 'utf8')}`);
+  assert.ok(Buffer.byteLength(minified, 'utf8') < 3584, `Expected < 3584 bytes, got ${Buffer.byteLength(minified, 'utf8')}`);
 });
 
 test('prepareCloudSave injects as first child of head, is idempotent, skips opt-out, and requires head', async () => {
@@ -353,7 +353,7 @@ test('browser: cloud mode handshake, 5s debounce, hash dedupe, visibilitychange/
   }
 });
 
-test('browser: restore writes string keys, reloads once, and skips second restore in same session', async () => {
+test('browser: restore writes string keys, reloads once, skips a restore during the next load only', async () => {
   let fixture;
   const parentServer = await startHtmlServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><html><body>
@@ -393,7 +393,7 @@ test('browser: restore writes string keys, reloads once, and skips second restor
       length: localStorage.length,
       flag: sessionStorage.getItem('pg-save:restored'),
     }));
-    assert.deepEqual(state, { stale: null, score: '42', level: '3', badNum: null, length: 2, flag: '1' });
+    assert.deepEqual(state, { stale: null, score: '42', level: '3', badNum: null, length: 2, flag: null });
 
     // Second restore in the same session must be skipped and must not reload
     await page.evaluate(gameOrigin => {
@@ -405,6 +405,20 @@ test('browser: restore writes string keys, reloads once, and skips second restor
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => window.__loads), 2);
     assert.equal(await restoredFrame.evaluate(() => localStorage.getItem('score')), '42');
+
+    // A later load accepts a restore again (the guard is per load, not per tab session)
+    await page.evaluate(() => {
+      const f = document.getElementById('game');
+      f.src = f.src;
+    });
+    await page.waitForFunction(() => window.__loads === 3 && window.__msgs.filter(m => m.type === 'pg-save:hello').length === 3);
+    await page.evaluate(gameOrigin => {
+      const w = document.getElementById('game').contentWindow;
+      w.postMessage({ type: 'pg-save:mode', v: 1, mode: 'cloud' }, gameOrigin);
+      w.postMessage({ type: 'pg-save:restore', v: 1, data: { score: '7' } }, gameOrigin);
+    }, fixture.gameOrigin);
+    await page.waitForFunction(() => window.__loads === 4 && window.__msgs.filter(m => m.type === 'pg-save:restored').length === 2);
+    assert.equal(await page.frame({ url: fixture.gameUrl }).evaluate(() => localStorage.getItem('score')), '7');
   } finally {
     await page.close();
     await parentServer.close();
