@@ -2,7 +2,7 @@
 var A=["https://procrastinate.games","https://staging.procrastinate.games"],W=window,D=document,P=W.parent,T="pg-save:",O=Object,mk={v:1};
 try{if(O.freeze)O.freeze(mk);if(O.defineProperty)O.defineProperty(W,"__pgSave",{value:mk});else W.__pgSave=mk;}catch(e){}
 if(!P||P===W)return;
-var sp=typeof Storage!=="undefined"?Storage.prototype:0,po="",passive=0,cloud=0,unav=0,rel=0,tm=0,mt=0,last=null,seq=0;
+var sp=typeof Storage!=="undefined"?Storage.prototype:0,po="",passive=0,cloud=0,unav=0,rel=0,tm=0,mt=0,fd=0,last=null,seq=0;
 var oSet=sp&&sp.setItem,oRem=sp&&sp.removeItem,oClr=sp&&sp.clear;
 function ok(o){return A.indexOf(o)!==-1;}
 function clr(t){if(t)clearTimeout(t);return 0;}
@@ -53,7 +53,7 @@ function hash(s,cb){
 }
 function flush(){
  if(passive||rel||!cloud)return;
- tm=clr(tm);
+ tm=clr(tm);fd=0;
  var sn=read();if(!sn)return;
  var id=++seq;
  hash(sn.json,function(h,alg){
@@ -61,7 +61,8 @@ function flush(){
   last=h;post("snapshot",{data:sn.data,hash:h,hashAlg:alg});
  });
 }
-function dirty(){if(!passive&&!rel&&cloud){tm=clr(tm);tm=setTimeout(flush,5000);}}
+// Debounce 5 s after the last write, but never wait more than 45 s while the game keeps writing.
+function dirty(){if(!passive&&!rel&&cloud){var n=+new Date();if(!fd)fd=n;tm=clr(tm);tm=setTimeout(flush,Math.max(0,Math.min(5000,fd+45000-n)));}}
 function hook(n,orig){sp[n]=function(){var r=orig.apply(this,arguments);try{if(this===W.localStorage)dirty();}catch(e){}return r;};}
 function enter(){
  if(cloud||passive)return;cloud=1;

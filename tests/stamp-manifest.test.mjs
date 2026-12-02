@@ -56,7 +56,7 @@ test('workflow stamps the built artifact before validation and subsequent publis
   assert.ok(workflow.indexOf('run: npm run build') < stamp);
   assert.ok(stamp < workflow.indexOf('- name: Validate built metadata'));
   assert.match(workflow, /name: Stamp published version and commit\n\s+if: steps.manifest.outputs.publish == 'true'/);
-  assert.match(workflow, /platform-ref:[\s\S]*default: v4/);
+  assert.match(workflow, /platform-ref:[\s\S]*default: v5/);
 });
 
 test('exportBuildEnv writes VITE_GAME_VERSION, VITE_GAME_COMMIT, and VITE_BUILD_DATE', async () => {
