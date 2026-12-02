@@ -60,3 +60,13 @@ test('optional published version and commit enforce SemVer and full hex SHA', ()
   }
   assert.doesNotThrow(() => validateManifest(draft));
 });
+
+test('optional cloudSaves accepts booleans, defaults when absent, and rejects non-booleans', () => {
+  assert.doesNotThrow(() => validateManifest(draft));
+  for (const cloudSaves of [true, false]) {
+    assert.doesNotThrow(() => validateManifest({ ...draft, cloudSaves }));
+  }
+  for (const cloudSaves of ['false', 'true', 1, 0, null, {}]) {
+    assert.throws(() => validateManifest({ ...draft, cloudSaves }), /cloudSaves/);
+  }
+});
