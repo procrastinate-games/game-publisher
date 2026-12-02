@@ -90,6 +90,16 @@ test('prepareCloudSave injects as first child of head, is idempotent, skips opt-
     assert.doesNotMatch(await readFile(join(root, 'index.html'), 'utf8'), /data-pg-save/);
 
     await writeFile(join(root, 'game.json'), JSON.stringify(sampleManifest));
+    await writeFile(
+      join(root, 'index.html'),
+      '<!DOCTYPE html><html><HEAD lang="en">\n  <meta charset="UTF-8" />\n  <script>window.__theme=1;</script></HEAD><body></body></html>',
+    );
+    await prepareCloudSave(root);
+    assert.match(
+      await readFile(join(root, 'index.html'), 'utf8'),
+      /<HEAD lang="en">\s*<meta charset="UTF-8" \/><script data-pg-save="1">[\s\S]*<\/script>\n\s*<script>window\.__theme=1;/,
+    );
+
     await writeFile(join(root, 'index.html'), '<html><body>No head</body></html>');
     await assert.rejects(() => prepareCloudSave(root), /head/i);
   } finally {
@@ -296,7 +306,8 @@ test('browser: cloud mode handshake, 5s debounce, hash dedupe, visibilitychange/
     await frame.evaluate(() => {
       localStorage.setItem('a', '1');
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
-      document.dispatchEvent(new Event('visibilitychange'));
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
     });
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot').length), 2);
@@ -306,7 +317,7 @@ test('browser: cloud mode handshake, 5s debounce, hash dedupe, visibilitychange/
       localStorage.removeItem('b');
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    await page.waitForFunction(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot').length === 3);
+    await page.waitForFunction(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot').length === 3, null, { timeout: 1000 });
     const visSnap = await page.evaluate(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot')[2].data);
     assert.deepEqual(visSnap.data, { a: '1', c: '3' });
     assert.equal(visSnap.hash, sha256('{"a":"1","c":"3"}'));
@@ -316,11 +327,25 @@ test('browser: cloud mode handshake, 5s debounce, hash dedupe, visibilitychange/
       localStorage.clear();
       window.dispatchEvent(new Event('pagehide'));
     });
-    await page.waitForFunction(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot').length === 4);
+    await page.waitForFunction(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot').length === 4, null, { timeout: 1000 });
     const clearedSnap = await page.evaluate(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot')[3].data);
     assert.deepEqual(clearedSnap.data, {});
     assert.equal(clearedSnap.hash, sha256('{}'));
     assert.equal(await frame.evaluate(() => localStorage.length), 0);
+
+    // Canonical string matches the server for integer-like and symbol-prefixed keys
+    await frame.evaluate(() => {
+      localStorage.setItem('10', 'x');
+      localStorage.setItem('2', 'y');
+      localStorage.setItem('-a', 'z');
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    await page.waitForFunction(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot').length === 5, null, { timeout: 1000 });
+    const numericSnap = await page.evaluate(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot')[4].data);
+    const serverCanonical = data =>
+      '{' + Object.keys(data).sort().map(k => JSON.stringify(k) + ':' + JSON.stringify(data[k])).join(',') + '}';
+    assert.equal(numericSnap.hash, sha256(serverCanonical({ 10: 'x', 2: 'y', '-a': 'z' })));
+    assert.equal(numericSnap.hash, sha256('{"-a":"z","10":"x","2":"y"}'));
   } finally {
     await page.close();
     await parentServer.close();

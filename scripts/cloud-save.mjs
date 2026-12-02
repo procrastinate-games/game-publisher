@@ -54,7 +54,13 @@ export async function prepareCloudSave(root = 'dist', { allowedOrigins } = {}) {
     throw new Error('Cloud save snippet must not contain </script');
   }
 
-  html = html.replace(/<head\b[^>]*>/i, match => `${match}<script data-pg-save="1">${code}</script>\n`);
+  const tag = `<script data-pg-save="1">${code}</script>\n`;
+  // Keep <meta charset> first so the encoding stays inside the browser's 1024-byte prescan;
+  // the snippet still runs before any other script in the head.
+  const charsetFirst = /(<head\b[^>]*>\s*<meta\b[^>]*\bcharset\s*=[^>]*>)/i;
+  html = charsetFirst.test(html)
+    ? html.replace(charsetFirst, match => `${match}${tag}`)
+    : html.replace(/<head\b[^>]*>/i, match => `${match}${tag}`);
   await writeFile(indexPath, html);
   console.log(`Cloud save injected for ${label}`);
   return { injected: true };

@@ -10,10 +10,10 @@ function post(k,m){
  m=m||{};m.type=T+k;m.v=1;
  try{
   if(po){P.postMessage(m,po);return;}
-  var r=D.referrer?new URL(D.referrer).origin:"";
+  var r="";try{r=D.referrer?new URL(D.referrer).origin:"";}catch(e){}
   if(ok(r)){P.postMessage(m,r);return;}
-  for(var i=0;i<A.length;i++)P.postMessage(m,A[i]);
  }catch(e){}
+ for(var i=0;i<A.length;i++)try{P.postMessage(m,A[i]);}catch(e){}
 }
 function stop(){passive=1;tm=clr(tm);mt=clr(mt);}
 function fail(){if(!unav){unav=1;stop();post("unavailable");}}
@@ -21,14 +21,17 @@ function ls(){try{var s=W.localStorage;if(s){s.getItem("__pg_p");return s;}}catc
 function read(){
  var s=ls();if(!s)return fail(),0;
  try{
-  var ks=[],i,k,d={},v;
+  var ks=[],i,k,d={},v,p=[];
   for(i=0;i<s.length;i++){k=s.key(i);if(k!==null)ks.push(k);}
   ks.sort();
   for(i=0;i<ks.length;i++){
    k=ks[i];v=s.getItem(k);
-   if(typeof v==="string"){if(k==="__proto__"&&O.defineProperty)O.defineProperty(d,k,{value:v,enumerable:true});else d[k]=v;}
+   if(typeof v==="string"){
+    if(k==="__proto__"&&O.defineProperty)O.defineProperty(d,k,{value:v,enumerable:true});else d[k]=v;
+    p.push(JSON.stringify(k)+":"+JSON.stringify(v));
+   }
   }
-  return{data:d,json:JSON.stringify(d)};
+  return{data:d,json:"{"+p.join(",")+"}"};
  }catch(e){return fail(),0;}
 }
 function djb2(s){
