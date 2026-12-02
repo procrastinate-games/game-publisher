@@ -75,9 +75,9 @@ function restore(d){
  if(just){post("restore-skipped");return;}
  if(!d||typeof d!=="object"||Array.isArray(d))return;
  try{
+  oSet.call(W.sessionStorage,T+"restored","1");
   oClr.call(s);
   for(var k in d)if(({}).hasOwnProperty.call(d,k)&&typeof d[k]==="string")oSet.call(s,k,d[k]);
-  oSet.call(W.sessionStorage,T+"restored","1");
  }catch(e){return fail();}
  rel=1;++seq;tm=clr(tm);
  post("restored");W.location.reload();
