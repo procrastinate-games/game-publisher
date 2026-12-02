@@ -585,3 +585,45 @@ test('browser: unavailable localStorage reports pg-save:unavailable once and fal
     await fixture.close();
   }
 });
+
+test('browser: a game that writes every second still sends a snapshot within 45 s', async () => {
+  let fixture;
+  const parentServer = await startHtmlServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><html><body>
+      <script>
+        window.__msgs = [];
+        window.addEventListener('message', e => window.__msgs.push(e.data));
+      </script>
+      <iframe id="game" src="${fixture.gameUrl}"></iframe>
+    </body></html>`);
+  });
+  fixture = await setupFixture({ allowedOrigins: [parentServer.origin] });
+  const page = await browser.newPage();
+  try {
+    await page.clock.install();
+    await page.goto(parentServer.url, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__msgs.some(m => m.type === 'pg-save:hello'));
+    await page.evaluate(gameOrigin => {
+      document.getElementById('game').contentWindow.postMessage({ type: 'pg-save:mode', v: 1, mode: 'cloud' }, gameOrigin);
+    }, fixture.gameOrigin);
+    await page.waitForFunction(() => window.__msgs.filter(m => m.type === 'pg-save:snapshot').length === 1);
+
+    const frame = page.frame({ url: fixture.gameUrl });
+    await frame.evaluate(() => {
+      let n = 0;
+      setInterval(() => localStorage.setItem('tick', String(++n)), 1000);
+    });
+    // Writes never pause for 5 s, so only the 45 s cap can flush.
+    await page.clock.runFor(30_000);
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => window.__msgs.filter(m => m.type === 'pg-save:snapshot').length), 1);
+    await page.clock.runFor(16_000);
+    await page.waitForFunction(() => window.__msgs.filter(m => m.type === 'pg-save:snapshot').length === 2, null, { timeout: 2000 });
+    const snap = await page.evaluate(() => window.__msgs.filter(m => m.type === 'pg-save:snapshot')[1]);
+    assert.ok(Number(snap.data.tick) >= 40);
+  } finally {
+    await page.close();
+    await parentServer.close();
+    await fixture.close();
+  }
+});

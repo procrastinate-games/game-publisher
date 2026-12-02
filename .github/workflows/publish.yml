@@ -21,7 +21,7 @@ on:
       platform-ref:
         description: game-publisher ref for the platform scripts. Keep it equal to the ref in `uses:`.
         type: string
-        default: v4
+        default: v5
 
 jobs:
   publish:
