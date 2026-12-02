@@ -627,3 +627,46 @@ test('browser: a game that writes every second still sends a snapshot within 45 
     await fixture.close();
   }
 });
+
+test('browser: game writes during unload after a restore cannot overwrite restored progress', async () => {
+  let fixture;
+  const parentServer = await startHtmlServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><html><body>
+      <script>
+        window.__msgs = [];
+        window.__loads = 0;
+        window.addEventListener('message', e => window.__msgs.push(e.data));
+      </script>
+      <iframe id="game" src="${fixture.gameUrl}" onload="window.__loads++"></iframe>
+    </body></html>`);
+  });
+  fixture = await setupFixture({ allowedOrigins: [parentServer.origin] });
+  const page = await browser.newPage();
+  try {
+    await page.goto(parentServer.url, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__msgs.some(m => m.type === 'pg-save:hello'));
+    const frame = page.frame({ url: fixture.gameUrl });
+    // A game that keeps its state in memory and saves it on every unload/hide.
+    await frame.evaluate(() => {
+      localStorage.setItem('save', 'fresh');
+      const save = () => localStorage.setItem('save', 'fresh');
+      window.addEventListener('pagehide', save);
+      window.addEventListener('beforeunload', save);
+      document.addEventListener('visibilitychange', save);
+    });
+    await page.evaluate(gameOrigin => {
+      const w = document.getElementById('game').contentWindow;
+      w.postMessage({ type: 'pg-save:mode', v: 1, mode: 'cloud' }, gameOrigin);
+    }, fixture.gameOrigin);
+    await page.waitForFunction(() => window.__msgs.some(m => m.type === 'pg-save:snapshot'));
+    await page.evaluate(gameOrigin => {
+      document.getElementById('game').contentWindow.postMessage({ type: 'pg-save:restore', v: 1, data: { save: 'cloud' } }, gameOrigin);
+    }, fixture.gameOrigin);
+    await page.waitForFunction(() => window.__loads === 2);
+    assert.equal(await page.frame({ url: fixture.gameUrl }).evaluate(() => localStorage.getItem('save')), 'cloud');
+  } finally {
+    await page.close();
+    await parentServer.close();
+    await fixture.close();
+  }
+});
