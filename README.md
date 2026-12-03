@@ -62,6 +62,12 @@ npx --yes github:procrastinate-games/game-publisher#v7
 
 ## Releasing changes
 
+### Pilot branch `next`
+
+While a platform change is being tested on staging, only the pilot game may follow the branch `next` instead of a tag: `uses: ...publish.yml@next` with `platform-ref: next` in its `publish.yml`. `next` contains `main` plus reviewed changes not yet released; it can be updated without a new tag. All other games stay on tags. When the pilot passes, cut one tag from `main` and move the pilot back to that tag. Do not point other games at `next`.
+
+### Tags
+
 Each game follows the version tag in its own `publish.yml`. Published tags are never moved. After a change lands on `main` and its tests pass, release the next version:
 
 1. In the same change, set the `platform-ref` default in `.github/workflows/publish.yml` and the examples above to the new version.
