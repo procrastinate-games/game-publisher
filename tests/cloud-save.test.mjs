@@ -153,7 +153,7 @@ test('publish workflow runs cloud-save right after seo with the same publish con
   const cloudIdx = workflow.indexOf('node "$PLATFORM/scripts/cloud-save.mjs"');
   const installIdx = workflow.indexOf('- name: Install publishing tools');
   assert.ok(seoIdx > 0 && cloudIdx > seoIdx && cloudIdx < installIdx);
-  assert.match(workflow, /name: Inject cloud save snippet\n\s+if: steps\.manifest\.outputs\.publish == 'true'\n\s+run: node "\$PLATFORM\/scripts\/cloud-save\.mjs"/);
+  assert.match(workflow, /name: Inject cloud save loader\n\s+if: steps\.manifest\.outputs\.publish == 'true'\n\s+run: node "\$PLATFORM\/scripts\/cloud-save\.mjs"/);
 });
 
 let browser;
