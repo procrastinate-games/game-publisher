@@ -86,9 +86,10 @@ jobs:
         run: node "$PLATFORM/scripts/cloud-save.mjs"
       - name: Install publishing tools
         if: steps.manifest.outputs.publish == 'true'
+        timeout-minutes: 8
         run: |
           npm ci --prefix "$PLATFORM" --no-audit --no-fund
-          "$PLATFORM/node_modules/.bin/playwright" install --with-deps chromium
+          "$PLATFORM/node_modules/.bin/playwright" install --only-shell chromium
       - name: Smoke-test the production build
         if: steps.manifest.outputs.publish == 'true'
         run: node "$PLATFORM/scripts/smoke.mjs"
