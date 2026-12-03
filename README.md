@@ -18,7 +18,7 @@ permissions:
   contents: read
 jobs:
   publish:
-    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v7
+    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v8
     secrets: inherit
 ```
 
@@ -32,14 +32,14 @@ jobs:
 | `post-build-command` | empty | Game checks after the build, e.g. browser regressions against `dist/`. |
 | `runs-on` | `ubuntu-latest` | Runner label. |
 | `node-version` | `24` | Node.js for the game build. |
-| `platform-ref` | `v7` | Ref of this repository's scripts. Keep it equal to the ref in `uses:`; change both only to test a branch. |
+| `platform-ref` | `v8` | Ref of this repository's scripts. Keep it equal to the ref in `uses:`; change both only to test a branch. |
 
 Example with game-specific checks:
 
 ```yaml
 jobs:
   publish:
-    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v7
+    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v8
     secrets: inherit
     with:
       test-command: npm run test:unit
@@ -57,7 +57,7 @@ Commands run as written in the calling repository; keep them in that repository'
 Local check before pushing, from the game repository:
 
 ```bash
-npx --yes github:procrastinate-games/game-publisher#v7
+npx --yes github:procrastinate-games/game-publisher#v8
 ```
 
 ## Releasing changes
@@ -76,6 +76,7 @@ Each game follows the version tag in its own `publish.yml`. Published tags are n
 
 | Version | Change |
 | --- | --- |
+| `v8` | Replaces the baked-in cloud-save snippet with a tiny inline loader in `dist/index.html` that loads `<portal-origin>/pg-save/v1.js` when embedded by an allowed portal origin; cloud-save fixes now ship with portal deploys without republishing games. |
 | `v7` | Filters cloud-save `localStorage` keys per game (default: keys containing `slug`; optional `cloudSaveKeys` exact/prefix list in `game.json`), keeping foreign keys out of snapshots and untouched during restore. |
 | `v6` | After a cloud restore the snippet drops the game's own `localStorage` writes until the page reloads, so a save written during unload cannot overwrite the restored progress (found on staging: tiny-town-merge saves on unload). |
 | `v5` | Cloud-save snapshots are sent at least every 45 s while a game keeps writing (games that autosave every few seconds never paused long enough for the 5 s debounce). |
@@ -100,11 +101,15 @@ Before smoke testing, the shared workflow runs scripts/seo.mjs on the built arti
 
 ## Cloud saves
 
-After `scripts/seo.mjs`, the shared workflow runs [`scripts/cloud-save.mjs`](scripts/cloud-save.mjs) to inject [`cloud-save/snippet.js`](cloud-save/snippet.js) as the first child of `<head>` in `dist/index.html` using the `pg-save` v1 `postMessage` protocol. When hosted inside an allowed portal parent (`https://procrastinate.games` or `https://staging.procrastinate.games`) in `cloud` mode, it wraps `Storage.prototype` (`setItem`, `removeItem`, `clear`) to send debounced `localStorage` snapshots (5 s after the last write, at most every 45 s while the game keeps writing, plus on `visibilitychange` hidden and `pagehide`) and applies `pg-save:restore` payloads with one reload; a `sessionStorage` flag blocks another restore only during the load right after a restore, so later loads in the same tab accept it again. After a restore it ignores the game's own `localStorage` writes until the reload, so an unload save cannot overwrite the restored progress. Only `setItem`, `removeItem` and `clear` are observed; property-style writes (`localStorage[key] = value`, used by LittleJS) are captured only by the next snapshot and are not blocked after a restore.
+After `scripts/seo.mjs`, the shared workflow runs [`scripts/cloud-save.mjs`](scripts/cloud-save.mjs) to inject a tiny ES5 inline loader (`<script data-pg-save="1">`) into `dist/index.html` right after a leading `<meta charset>` (or first in `<head>`). The loader sets a read-only `window.__pgSaveLoader = 1` marker and never touches storage itself.
 
-`scripts/cloud-save.mjs` bakes a per-game `localStorage` key filter into the injected snippet so foreign keys on the origin (for example from browser extensions) are never included in snapshots or hashes, are kept untouched on `restore()`, and are ignored if present in an older cloud payload. Calling `localStorage.clear()` from the game still triggers a snapshot.
+When opened top-level (`window.parent === window`) or embedded by an unapproved origin, the loader does nothing and requests no external script. When embedded by an allowed portal origin (`https://procrastinate.games` or `https://staging.procrastinate.games`, determined from `location.ancestorOrigins[0]` with `new URL(document.referrer).origin` as fallback), it appends `<script async src="<origin>/pg-save/v1.js" data-pg-save-keys="<JSON rule>">` to `<head>` (or `document.documentElement`).
 
-- **Default rule** (when `cloudSaveKeys` is absent): only keys whose name contains the game's `slug` as a literal substring are synced (for example `circuit-runner-best`, `bee-rush:best:v1`, `pg:skyline-outlaws:save`, `happy-farm-rush-v1`).
+The portal-served script itself lives in `pg-website` at `public/pg-save/v1.js` and implements the `pg-save` v1 `postMessage` snapshot/restore protocol. Because games load it at runtime from the embedding portal origin, fixes and updates to the cloud-save script ship directly with portal deploys—tested on `https://staging.procrastinate.games` first—without rebuilding or republishing games.
+
+`scripts/cloud-save.mjs` bakes the per-game `localStorage` key filter rule as a JSON string literal into the loader (`data-pg-save-keys`):
+
+- **Default rule** (when `cloudSaveKeys` is absent): the game's `slug` string (only keys whose name contains `slug` as a literal substring are synced, for example `circuit-runner-best`, `bee-rush:best:v1`, `pg:skyline-outlaws:save`, `happy-farm-rush-v1`).
 - **Explicit `cloudSaveKeys`**: optional array of 1–20 strings (1–128 characters each) in `public/game.json`, where each entry is an exact key name or a non-empty prefix ending with a single `*` (for example `["missileCommand", "littlejs.global", "tiny-town-merge:*"]`). Open-source games with generic keys (such as LittleJS `missileCommand` and `littlejs.global`) must list them explicitly in `cloudSaveKeys`.
 
-Outside the portal—when opened top-level (`window.parent === window`), embedded by an unapproved origin, put in `guest` mode, or if no `pg-save:mode` reply arrives within 3 seconds—the snippet stays passive, does not wrap `localStorage`, and sends no further messages. Games whose saves live in IndexedDB rather than `localStorage` (such as `voxel-frontier` and `tidewatch`) can opt out of injection by setting `"cloudSaves": false` in `public/game.json` (any `cloudSaveKeys` field is still validated by the schema and ignored during injection).
+Games whose saves live in IndexedDB rather than `localStorage` (such as `voxel-frontier` and `tidewatch`) can opt out of loader injection by setting `"cloudSaves": false` in `public/game.json` (any `cloudSaveKeys` field is still validated by the schema and ignored during injection).

@@ -1,12 +1,18 @@
-// Inject the pg-save v1 snapshot snippet into built game HTML, never game source.
+// Inject the pg-save v1 loader into built game HTML, never game source.
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateCloudSaveKeys } from './schema.mjs';
 
-const SNIPPET_URL = new URL('../cloud-save/snippet.js', import.meta.url);
 const DEFAULT_ORIGINS_LITERAL = '["https://procrastinate.games","https://staging.procrastinate.games"]';
 const DEFAULT_KEYS_LITERAL = 'K=null';
+
+export const LOADER_SOURCE =
+  '(function(){try{var W=window,D=document,A=' +
+  DEFAULT_ORIGINS_LITERAL +
+  ',' +
+  DEFAULT_KEYS_LITERAL +
+  ',o="",a,s,h;try{Object.defineProperty(W,"__pgSaveLoader",{value:1});}catch(e){W.__pgSaveLoader=1;}if(!W.parent||W.parent===W)return;try{a=location.ancestorOrigins;if(a&&a.length)o=a[0];}catch(e){}if(!o)try{if(D.referrer)o=new URL(D.referrer).origin;}catch(e){}if(A.indexOf(o)===-1)return;s=D.createElement("script");s.async=true;s.src=o+"/pg-save/v1.js";s.setAttribute("data-pg-save-keys",K);h=D.head||D.documentElement;if(h)h.appendChild(s);}catch(e){}})();';
 
 function serializeJsLiteral(value) {
   return JSON.stringify(value)
@@ -15,8 +21,8 @@ function serializeJsLiteral(value) {
     .replace(/\u2029/g, '\\u2029');
 }
 
-function buildSnippet(rawSnippet, { allowedOrigins, keyRule }) {
-  let code = rawSnippet;
+function buildLoader({ allowedOrigins, keyRule }) {
+  let code = LOADER_SOURCE;
   if (allowedOrigins !== undefined) {
     if (!Array.isArray(allowedOrigins) || allowedOrigins.some(origin => {
       try {
@@ -29,14 +35,14 @@ function buildSnippet(rawSnippet, { allowedOrigins, keyRule }) {
       throw new Error('allowedOrigins must be an array of http(s) origins');
     }
     if (!code.includes(DEFAULT_ORIGINS_LITERAL)) {
-      throw new Error('Snippet allowed-origins marker not found');
+      throw new Error('Loader allowed-origins marker not found');
     }
     code = code.replace(DEFAULT_ORIGINS_LITERAL, () => serializeJsLiteral(allowedOrigins));
   }
   if (!code.includes(DEFAULT_KEYS_LITERAL)) {
-    throw new Error('Snippet key-filter marker not found');
+    throw new Error('Loader key-filter marker not found');
   }
-  return code.replace(DEFAULT_KEYS_LITERAL, () => `K=${serializeJsLiteral(keyRule)}`).trim();
+  return code.replace(DEFAULT_KEYS_LITERAL, () => `K=${serializeJsLiteral(JSON.stringify(keyRule))}`).trim();
 }
 
 export async function prepareCloudSave(root = 'dist', { allowedOrigins } = {}) {
@@ -74,15 +80,14 @@ export async function prepareCloudSave(root = 'dist', { allowedOrigins } = {}) {
     return { injected: false };
   }
 
-  const rawSnippet = await readFile(SNIPPET_URL, 'utf8');
-  const code = buildSnippet(rawSnippet, { allowedOrigins, keyRule });
+  const code = buildLoader({ allowedOrigins, keyRule });
   if (/<\/script/i.test(code)) {
-    throw new Error('Cloud save snippet must not contain </script');
+    throw new Error('Cloud save loader must not contain </script');
   }
 
   const tag = `<script data-pg-save="1">${code}</script>\n`;
   // Keep <meta charset> first so the encoding stays inside the browser's 1024-byte prescan;
-  // the snippet still runs before any other script in the head.
+  // the loader still runs before any other script in the head.
   const charsetFirst = /(<head\b[^>]*>\s*<meta\b[^>]*\bcharset\s*=[^>]*>)/i;
   html = charsetFirst.test(html)
     ? html.replace(charsetFirst, match => `${match}${tag}`)

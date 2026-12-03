@@ -21,7 +21,7 @@ on:
       platform-ref:
         description: game-publisher ref for the platform scripts. Keep it equal to the ref in `uses:`.
         type: string
-        default: v7
+        default: v8
 
 jobs:
   publish:
@@ -81,7 +81,7 @@ jobs:
       - name: Prepare static SEO metadata and sitemap
         if: steps.manifest.outputs.publish == 'true'
         run: node "$PLATFORM/scripts/seo.mjs"
-      - name: Inject cloud save snippet
+      - name: Inject cloud save loader
         if: steps.manifest.outputs.publish == 'true'
         run: node "$PLATFORM/scripts/cloud-save.mjs"
       - name: Install publishing tools
