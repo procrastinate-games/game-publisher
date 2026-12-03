@@ -76,7 +76,7 @@ test('prepareCloudSave injects as first child of head, is idempotent, skips opt-
     await prepareCloudSave(root);
     assert.equal(await readFile(join(root, 'index.html'), 'utf8'), firstPass);
 
-    await writeFile(join(root, 'game.json'), JSON.stringify({ ...sampleManifest, cloudSaves: false }));
+    await writeFile(join(root, 'game.json'), JSON.stringify({ ...sampleManifest, cloudSaves: false, cloudSaveKeys: ['ignored-key'] }));
     await writeFile(join(root, 'index.html'), '<html><head><title>OptOut</title></head><body></body></html>');
     const origLog = console.log;
     const logs = [];
@@ -107,6 +107,38 @@ test('prepareCloudSave injects as first child of head, is idempotent, skips opt-
   }
 });
 
+test('prepareCloudSave bakes default slug filter (literal, regex-safe) and explicit cloudSaveKeys', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'game-cloud-keys-'));
+  try {
+    // Default rule bakes slug literal (including regex metacharacters)
+    await writeFile(join(root, 'game.json'), JSON.stringify({ ...sampleManifest, slug: 'my.game-1+v2' }));
+    await writeFile(join(root, 'index.html'), '<!doctype html><html><head><title>Game</title></head><body></body></html>');
+    await prepareCloudSave(root);
+    const defaultHtml = await readFile(join(root, 'index.html'), 'utf8');
+    assert.match(defaultHtml, /K="my\.game-1\+v2"/);
+    assert.doesNotMatch(defaultHtml, /K=null/);
+
+    // Explicit cloudSaveKeys bakes array and escapes < to avoid </script injection break
+    const keys = ['missileCommand', 'littlejs.global', 'tiny-town-merge:*', '</script>'];
+    await writeFile(join(root, 'game.json'), JSON.stringify({ ...sampleManifest, cloudSaveKeys: keys }));
+    await writeFile(join(root, 'index.html'), '<!doctype html><html><head><title>Game</title></head><body></body></html>');
+    await prepareCloudSave(root);
+    const explicitHtml = await readFile(join(root, 'index.html'), 'utf8');
+    assert.ok(explicitHtml.includes('K=["missileCommand","littlejs.global","tiny-town-merge:*","\\u003c/script>"]'));
+    assert.equal((explicitHtml.match(/<\/script>/gi) || []).length, 1);
+
+    // Rejects invalid cloudSaveKeys and missing slug when cloudSaveKeys is absent
+    await writeFile(join(root, 'game.json'), JSON.stringify({ ...sampleManifest, cloudSaveKeys: ['bad*key'] }));
+    await writeFile(join(root, 'index.html'), '<!doctype html><html><head><title>Game</title></head><body></body></html>');
+    await assert.rejects(() => prepareCloudSave(root), /cloudSaveKeys/);
+
+    await writeFile(join(root, 'game.json'), JSON.stringify({ status: 'published' }));
+    await assert.rejects(() => prepareCloudSave(root), /slug/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('publish workflow runs cloud-save right after seo with the same publish condition', async () => {
   const workflow = await readFile(WORKFLOW_PATH, 'utf8');
   const seoIdx = workflow.indexOf('node "$PLATFORM/scripts/seo.mjs"');
@@ -124,9 +156,9 @@ after(async () => {
   await browser?.close();
 });
 
-async function setupFixture({ allowedOrigins } = {}) {
+async function setupFixture({ allowedOrigins, manifest = sampleManifest } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'game-cloud-browser-'));
-  await writeFile(join(root, 'game.json'), JSON.stringify(sampleManifest));
+  await writeFile(join(root, 'game.json'), JSON.stringify(manifest));
   await writeFile(
     join(root, 'index.html'),
     '<!doctype html><html><head><script>window.__themeFirstCheck = !!window.__pgSave;</script><title>Test</title></head><body><main>Game</main></body></html>',
@@ -264,14 +296,14 @@ test('browser: cloud mode handshake, 5s debounce, hash dedupe, visibilitychange/
         missingArgError = e instanceof TypeError;
       }
       sessionStorage.setItem('sessionOnly', 'ignored');
-      const r1 = localStorage.setItem('b', '2');
-      const r2 = localStorage.setItem('a', '1');
+      const r1 = localStorage.setItem('sample-b', '2');
+      const r2 = localStorage.setItem('sample-a', '1');
       return {
         missingArgError,
         r1Undefined: r1 === undefined,
         r2Undefined: r2 === undefined,
-        a: localStorage.getItem('a'),
-        b: localStorage.getItem('b'),
+        a: localStorage.getItem('sample-a'),
+        b: localStorage.getItem('sample-b'),
         length: localStorage.length,
       };
     });
@@ -287,7 +319,7 @@ test('browser: cloud mode handshake, 5s debounce, hash dedupe, visibilitychange/
     // Wait 1.5s: debounce should not have fired yet; then touch again to reset 5s timer
     await page.waitForTimeout(1500);
     assert.equal(await page.evaluate(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot').length), 1);
-    await frame.evaluate(() => localStorage.setItem('c', '3'));
+    await frame.evaluate(() => localStorage.setItem('sample-c', '3'));
     await page.waitForTimeout(3800);
     assert.equal(await page.evaluate(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot').length), 1);
 
@@ -297,14 +329,14 @@ test('browser: cloud mode handshake, 5s debounce, hash dedupe, visibilitychange/
     assert.deepEqual(debouncedSnap, {
       type: 'pg-save:snapshot',
       v: 1,
-      data: { a: '1', b: '2', c: '3' },
-      hash: sha256('{"a":"1","b":"2","c":"3"}'),
+      data: { 'sample-a': '1', 'sample-b': '2', 'sample-c': '3' },
+      hash: sha256('{"sample-a":"1","sample-b":"2","sample-c":"3"}'),
       hashAlg: 'sha-256',
     });
 
     // Hash dedupe: writing same value and triggering visibilitychange hidden must NOT send a snapshot
     await frame.evaluate(() => {
-      localStorage.setItem('a', '1');
+      localStorage.setItem('sample-a', '1');
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       Object.defineProperty(document, 'hidden', { value: true, configurable: true });
             document.dispatchEvent(new Event('visibilitychange'));
@@ -314,13 +346,13 @@ test('browser: cloud mode handshake, 5s debounce, hash dedupe, visibilitychange/
 
     // removeItem + visibilitychange hidden flushes immediately
     await frame.evaluate(() => {
-      localStorage.removeItem('b');
+      localStorage.removeItem('sample-b');
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await page.waitForFunction(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot').length === 3, null, { timeout: 1000 });
     const visSnap = await page.evaluate(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot')[2].data);
-    assert.deepEqual(visSnap.data, { a: '1', c: '3' });
-    assert.equal(visSnap.hash, sha256('{"a":"1","c":"3"}'));
+    assert.deepEqual(visSnap.data, { 'sample-a': '1', 'sample-c': '3' });
+    assert.equal(visSnap.hash, sha256('{"sample-a":"1","sample-c":"3"}'));
 
     // clear + pagehide flushes immediately
     await frame.evaluate(() => {
@@ -333,19 +365,19 @@ test('browser: cloud mode handshake, 5s debounce, hash dedupe, visibilitychange/
     assert.equal(clearedSnap.hash, sha256('{}'));
     assert.equal(await frame.evaluate(() => localStorage.length), 0);
 
-    // Canonical string matches the server for integer-like and symbol-prefixed keys
+    // Canonical string matches the server for symbol-prefixed and numeric-suffixed keys
     await frame.evaluate(() => {
-      localStorage.setItem('10', 'x');
-      localStorage.setItem('2', 'y');
-      localStorage.setItem('-a', 'z');
+      localStorage.setItem('sample-10', 'x');
+      localStorage.setItem('sample-2', 'y');
+      localStorage.setItem('sample--a', 'z');
       window.dispatchEvent(new Event('pagehide'));
     });
     await page.waitForFunction(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot').length === 5, null, { timeout: 1000 });
     const numericSnap = await page.evaluate(() => window.__msgs.filter(m => m.data?.type === 'pg-save:snapshot')[4].data);
     const serverCanonical = data =>
       '{' + Object.keys(data).sort().map(k => JSON.stringify(k) + ':' + JSON.stringify(data[k])).join(',') + '}';
-    assert.equal(numericSnap.hash, sha256(serverCanonical({ 10: 'x', 2: 'y', '-a': 'z' })));
-    assert.equal(numericSnap.hash, sha256('{"-a":"z","10":"x","2":"y"}'));
+    assert.equal(numericSnap.hash, sha256(serverCanonical({ 'sample-10': 'x', 'sample-2': 'y', 'sample--a': 'z' })));
+    assert.equal(numericSnap.hash, sha256('{"sample--a":"z","sample-10":"x","sample-2":"y"}'));
   } finally {
     await page.close();
     await parentServer.close();
@@ -371,12 +403,12 @@ test('browser: restore writes string keys, reloads once, skips a restore during 
     await page.goto(parentServer.url, { waitUntil: 'networkidle' });
     await page.waitForFunction(() => window.__msgs.some(m => m.type === 'pg-save:hello'));
     const frame = page.frame({ url: fixture.gameUrl });
-    await frame.evaluate(() => localStorage.setItem('stale', 'old'));
+    await frame.evaluate(() => localStorage.setItem('sample-stale', 'old'));
 
     await page.evaluate(gameOrigin => {
       const w = document.getElementById('game').contentWindow;
       w.postMessage({ type: 'pg-save:mode', v: 1, mode: 'cloud' }, gameOrigin);
-      w.postMessage({ type: 'pg-save:restore', v: 1, data: { score: '42', level: '3', badNum: 123, badNull: null } }, gameOrigin);
+      w.postMessage({ type: 'pg-save:restore', v: 1, data: { 'sample-score': '42', 'sample-level': '3', 'sample-badNum': 123, 'sample-badNull': null } }, gameOrigin);
     }, fixture.gameOrigin);
 
     // Wait for reload to finish (loads === 2) and second hello
@@ -386,10 +418,10 @@ test('browser: restore writes string keys, reloads once, skips a restore during 
 
     const restoredFrame = page.frame({ url: fixture.gameUrl });
     const state = await restoredFrame.evaluate(() => ({
-      stale: localStorage.getItem('stale'),
-      score: localStorage.getItem('score'),
-      level: localStorage.getItem('level'),
-      badNum: localStorage.getItem('badNum'),
+      stale: localStorage.getItem('sample-stale'),
+      score: localStorage.getItem('sample-score'),
+      level: localStorage.getItem('sample-level'),
+      badNum: localStorage.getItem('sample-badNum'),
       length: localStorage.length,
       flag: sessionStorage.getItem('pg-save:restored'),
     }));
@@ -399,12 +431,12 @@ test('browser: restore writes string keys, reloads once, skips a restore during 
     await page.evaluate(gameOrigin => {
       const w = document.getElementById('game').contentWindow;
       w.postMessage({ type: 'pg-save:mode', v: 1, mode: 'cloud' }, gameOrigin);
-      w.postMessage({ type: 'pg-save:restore', v: 1, data: { score: '999' } }, gameOrigin);
+      w.postMessage({ type: 'pg-save:restore', v: 1, data: { 'sample-score': '999' } }, gameOrigin);
     }, fixture.gameOrigin);
     await page.waitForFunction(() => window.__msgs.some(m => m.type === 'pg-save:restore-skipped'));
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => window.__loads), 2);
-    assert.equal(await restoredFrame.evaluate(() => localStorage.getItem('score')), '42');
+    assert.equal(await restoredFrame.evaluate(() => localStorage.getItem('sample-score')), '42');
 
     // A later load accepts a restore again (the guard is per load, not per tab session)
     await page.evaluate(() => {
@@ -415,10 +447,10 @@ test('browser: restore writes string keys, reloads once, skips a restore during 
     await page.evaluate(gameOrigin => {
       const w = document.getElementById('game').contentWindow;
       w.postMessage({ type: 'pg-save:mode', v: 1, mode: 'cloud' }, gameOrigin);
-      w.postMessage({ type: 'pg-save:restore', v: 1, data: { score: '7' } }, gameOrigin);
+      w.postMessage({ type: 'pg-save:restore', v: 1, data: { 'sample-score': '7' } }, gameOrigin);
     }, fixture.gameOrigin);
     await page.waitForFunction(() => window.__loads === 4 && window.__msgs.filter(m => m.type === 'pg-save:restored').length === 2);
-    assert.equal(await page.frame({ url: fixture.gameUrl }).evaluate(() => localStorage.getItem('score')), '7');
+    assert.equal(await page.frame({ url: fixture.gameUrl }).evaluate(() => localStorage.getItem('sample-score')), '7');
   } finally {
     await page.close();
     await parentServer.close();
@@ -611,7 +643,7 @@ test('browser: a game that writes every second still sends a snapshot within 45 
     const frame = page.frame({ url: fixture.gameUrl });
     await frame.evaluate(() => {
       let n = 0;
-      setInterval(() => localStorage.setItem('tick', String(++n)), 1000);
+      setInterval(() => localStorage.setItem('sample-tick', String(++n)), 1000);
     });
     // Writes never pause for 5 s, so only the 45 s cap can flush.
     await page.clock.runFor(30_000);
@@ -620,7 +652,7 @@ test('browser: a game that writes every second still sends a snapshot within 45 
     await page.clock.runFor(16_000);
     await page.waitForFunction(() => window.__msgs.filter(m => m.type === 'pg-save:snapshot').length === 2, null, { timeout: 2000 });
     const snap = await page.evaluate(() => window.__msgs.filter(m => m.type === 'pg-save:snapshot')[1]);
-    assert.ok(Number(snap.data.tick) >= 40);
+    assert.ok(Number(snap.data['sample-tick']) >= 40);
   } finally {
     await page.close();
     await parentServer.close();
@@ -648,8 +680,8 @@ test('browser: game writes during unload after a restore cannot overwrite restor
     const frame = page.frame({ url: fixture.gameUrl });
     // A game that keeps its state in memory and saves it on every unload/hide.
     await frame.evaluate(() => {
-      localStorage.setItem('save', 'fresh');
-      const save = () => localStorage.setItem('save', 'fresh');
+      localStorage.setItem('sample-save', 'fresh');
+      const save = () => localStorage.setItem('sample-save', 'fresh');
       window.addEventListener('pagehide', save);
       window.addEventListener('beforeunload', save);
       document.addEventListener('visibilitychange', save);
@@ -660,10 +692,203 @@ test('browser: game writes during unload after a restore cannot overwrite restor
     }, fixture.gameOrigin);
     await page.waitForFunction(() => window.__msgs.some(m => m.type === 'pg-save:snapshot'));
     await page.evaluate(gameOrigin => {
-      document.getElementById('game').contentWindow.postMessage({ type: 'pg-save:restore', v: 1, data: { save: 'cloud' } }, gameOrigin);
+      document.getElementById('game').contentWindow.postMessage({ type: 'pg-save:restore', v: 1, data: { 'sample-save': 'cloud' } }, gameOrigin);
     }, fixture.gameOrigin);
     await page.waitForFunction(() => window.__loads === 2);
-    assert.equal(await page.frame({ url: fixture.gameUrl }).evaluate(() => localStorage.getItem('save')), 'cloud');
+    assert.equal(await page.frame({ url: fixture.gameUrl }).evaluate(() => localStorage.getItem('sample-save')), 'cloud');
+  } finally {
+    await page.close();
+    await parentServer.close();
+    await fixture.close();
+  }
+});
+
+test('browser: foreign keys are excluded from snapshots/hashes and preserved untouched across restore (literal slug filter)', async () => {
+  let fixture;
+  const parentServer = await startHtmlServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><html><body>
+      <script>
+        window.__msgs = [];
+        window.__loads = 0;
+        window.addEventListener('message', e => window.__msgs.push(e.data));
+      </script>
+      <iframe id="game" src="${fixture.gameUrl}" onload="window.__loads++"></iframe>
+    </body></html>`);
+  });
+  fixture = await setupFixture({
+    allowedOrigins: [parentServer.origin],
+    manifest: { ...sampleManifest, slug: 'my.game-1' },
+  });
+  const page = await browser.newPage();
+  try {
+    await page.goto(parentServer.url, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__msgs.some(m => m.type === 'pg-save:hello'));
+    const frame = page.frame({ url: fixture.gameUrl });
+    await frame.evaluate(() => {
+      localStorage.setItem('cdc.wallet.providerConfig', '{"chain":"eth"}');
+      localStorage.setItem('extendedvaluekey', 'ext-secret');
+      localStorage.setItem('eyJhbGciOiJIUzI1NiJ9.payload.sig', 'jwt-token');
+      localStorage.setItem('myXgame-1-save', 'regex-false-positive');
+      localStorage.setItem('pg:my.game-1:save', 'v1');
+      localStorage.setItem('my.game-1-stale', 'old');
+    });
+
+    await page.evaluate(gameOrigin => {
+      document.getElementById('game').contentWindow.postMessage({ type: 'pg-save:mode', v: 1, mode: 'cloud' }, gameOrigin);
+    }, fixture.gameOrigin);
+    await page.waitForFunction(() => window.__msgs.some(m => m.type === 'pg-save:snapshot'));
+    const snap = await page.evaluate(() => window.__msgs.find(m => m.type === 'pg-save:snapshot'));
+    assert.deepEqual(snap.data, { 'my.game-1-stale': 'old', 'pg:my.game-1:save': 'v1' });
+    assert.equal(snap.hash, sha256('{"my.game-1-stale":"old","pg:my.game-1:save":"v1"}'));
+
+    // Writing a new foreign key must not change the snapshot or hash
+    await frame.evaluate(() => {
+      localStorage.setItem('another.foreign.key', 'ignored');
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(() => window.__msgs.filter(m => m.type === 'pg-save:snapshot').length), 1);
+
+    // Restore deletes only matching keys, keeps foreign keys untouched, and ignores foreign keys in payload
+    await page.evaluate(gameOrigin => {
+      document.getElementById('game').contentWindow.postMessage({
+        type: 'pg-save:restore',
+        v: 1,
+        data: {
+          'pg:my.game-1:save': 'restored-v2',
+          'cdc.wallet.providerConfig': 'stale-cloud-leak',
+          'extendedvaluekey': 'stale-ext',
+          'myXgame-1-save': 'should-not-write',
+        },
+      }, gameOrigin);
+    }, fixture.gameOrigin);
+    await page.waitForFunction(() => window.__loads === 2 && window.__msgs.filter(m => m.type === 'pg-save:hello').length === 2);
+
+    const afterRestore = await page.frame({ url: fixture.gameUrl }).evaluate(() => ({
+      wallet: localStorage.getItem('cdc.wallet.providerConfig'),
+      ext: localStorage.getItem('extendedvaluekey'),
+      jwt: localStorage.getItem('eyJhbGciOiJIUzI1NiJ9.payload.sig'),
+      another: localStorage.getItem('another.foreign.key'),
+      regexMiss: localStorage.getItem('myXgame-1-save'),
+      stale: localStorage.getItem('my.game-1-stale'),
+      save: localStorage.getItem('pg:my.game-1:save'),
+      length: localStorage.length,
+    }));
+    assert.deepEqual(afterRestore, {
+      wallet: '{"chain":"eth"}',
+      ext: 'ext-secret',
+      jwt: 'jwt-token',
+      another: 'ignored',
+      regexMiss: 'regex-false-positive',
+      stale: null,
+      save: 'restored-v2',
+      length: 6,
+    });
+  } finally {
+    await page.close();
+    await parentServer.close();
+    await fixture.close();
+  }
+});
+
+test('browser: explicit cloudSaveKeys exact and prefix rules filter snapshots and restore', async () => {
+  let fixture;
+  const parentServer = await startHtmlServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<!doctype html><html><body>
+      <script>
+        window.__msgs = [];
+        window.__loads = 0;
+        window.addEventListener('message', e => window.__msgs.push(e.data));
+      </script>
+      <iframe id="game" src="${fixture.gameUrl}" onload="window.__loads++"></iframe>
+    </body></html>`);
+  });
+  fixture = await setupFixture({
+    allowedOrigins: [parentServer.origin],
+    manifest: {
+      ...sampleManifest,
+      slug: 'littlejs-test',
+      cloudSaveKeys: ['missileCommand', 'littlejs.global', 'tiny-town-merge:*', '10', '2', '-a'],
+    },
+  });
+  const page = await browser.newPage();
+  try {
+    await page.goto(parentServer.url, { waitUntil: 'networkidle' });
+    await page.waitForFunction(() => window.__msgs.some(m => m.type === 'pg-save:hello'));
+    const frame = page.frame({ url: fixture.gameUrl });
+    await frame.evaluate(() => {
+      localStorage.setItem('missileCommand', '100');
+      localStorage.setItem('missileCommand2', 'no-partial-exact');
+      localStorage.setItem('littlejs.global', 'g1');
+      localStorage.setItem('littlejsXglobal', 'no-regex-dot');
+      localStorage.setItem('tiny-town-merge:v1', 'board1');
+      localStorage.setItem('xtiny-town-merge:v1', 'no-midstring-prefix');
+      localStorage.setItem('tiny-town-merge', 'no-colon');
+      localStorage.setItem('littlejs-test-save', 'slug-overridden');
+      localStorage.setItem('cdc.wallet.providerConfig', 'wallet');
+      localStorage.setItem('10', 'x');
+      localStorage.setItem('2', 'y');
+      localStorage.setItem('-a', 'z');
+    });
+
+    await page.evaluate(gameOrigin => {
+      document.getElementById('game').contentWindow.postMessage({ type: 'pg-save:mode', v: 1, mode: 'cloud' }, gameOrigin);
+    }, fixture.gameOrigin);
+    await page.waitForFunction(() => window.__msgs.some(m => m.type === 'pg-save:snapshot'));
+    const snap = await page.evaluate(() => window.__msgs.find(m => m.type === 'pg-save:snapshot'));
+    assert.deepEqual(snap.data, {
+      '-a': 'z',
+      '10': 'x',
+      '2': 'y',
+      'littlejs.global': 'g1',
+      'missileCommand': '100',
+      'tiny-town-merge:v1': 'board1',
+    });
+    assert.equal(
+      snap.hash,
+      sha256('{"-a":"z","10":"x","2":"y","littlejs.global":"g1","missileCommand":"100","tiny-town-merge:v1":"board1"}'),
+    );
+
+    // Restore removes only matching keys and writes only matching keys from payload
+    await page.evaluate(gameOrigin => {
+      document.getElementById('game').contentWindow.postMessage({
+        type: 'pg-save:restore',
+        v: 1,
+        data: {
+          'missileCommand': '250',
+          'tiny-town-merge:v2': 'board2',
+          'missileCommand2': 'ignored',
+          'littlejs-test-save': 'ignored',
+          'cdc.wallet.providerConfig': 'ignored',
+        },
+      }, gameOrigin);
+    }, fixture.gameOrigin);
+    await page.waitForFunction(() => window.__loads === 2 && window.__msgs.filter(m => m.type === 'pg-save:hello').length === 2);
+
+    const afterRestore = await page.frame({ url: fixture.gameUrl }).evaluate(() => ({
+      mc: localStorage.getItem('missileCommand'),
+      mc2: localStorage.getItem('missileCommand2'),
+      ljGlobal: localStorage.getItem('littlejs.global'),
+      ljRegex: localStorage.getItem('littlejsXglobal'),
+      ttmV1: localStorage.getItem('tiny-town-merge:v1'),
+      ttmV2: localStorage.getItem('tiny-town-merge:v2'),
+      slugOverridden: localStorage.getItem('littlejs-test-save'),
+      wallet: localStorage.getItem('cdc.wallet.providerConfig'),
+      k10: localStorage.getItem('10'),
+    }));
+    assert.deepEqual(afterRestore, {
+      mc: '250',
+      mc2: 'no-partial-exact',
+      ljGlobal: null,
+      ljRegex: 'no-regex-dot',
+      ttmV1: null,
+      ttmV2: 'board2',
+      slugOverridden: 'slug-overridden',
+      wallet: 'wallet',
+      k10: null,
+    });
   } finally {
     await page.close();
     await parentServer.close();

@@ -70,3 +70,41 @@ test('optional cloudSaves accepts booleans, defaults when absent, and rejects no
     assert.throws(() => validateManifest({ ...draft, cloudSaves }), /cloudSaves/);
   }
 });
+
+test('optional cloudSaveKeys accepts 1-20 exact or trailing-* prefix strings and rejects invalid patterns', () => {
+  const validLists = [
+    ['missileCommand'],
+    ['k'],
+    ['k*'],
+    ['missileCommand', 'littlejs.global', 'tiny-town-merge:*'],
+    ['a'.repeat(128)],
+    ['a'.repeat(127) + '*'],
+    Array.from({ length: 20 }, (_, i) => `key-${i}`),
+  ];
+  for (const cloudSaveKeys of validLists) {
+    assert.doesNotThrow(() => validateManifest({ ...draft, cloudSaveKeys }));
+  }
+  assert.doesNotThrow(() => validateManifest({ ...draft, cloudSaves: false, cloudSaveKeys: ['missileCommand'] }));
+
+  const invalidLists = [
+    null,
+    'missileCommand',
+    {},
+    123,
+    [],
+    Array.from({ length: 21 }, (_, i) => `key-${i}`),
+    [123],
+    [null],
+    [''],
+    ['*'],
+    ['*foo'],
+    ['foo*bar'],
+    ['foo**'],
+    ['foo*bar*'],
+    ['a'.repeat(129)],
+    ['a'.repeat(128) + '*'],
+  ];
+  for (const cloudSaveKeys of invalidLists) {
+    assert.throws(() => validateManifest({ ...draft, cloudSaveKeys }), /cloudSaveKeys/);
+  }
+});

@@ -1,5 +1,5 @@
 (function(){
-var A=["https://procrastinate.games","https://staging.procrastinate.games"],W=window,D=document,P=W.parent,T="pg-save:",O=Object,mk={v:1};
+var A=["https://procrastinate.games","https://staging.procrastinate.games"],K=null,W=window,D=document,P=W.parent,T="pg-save:",O=Object,mk={v:1};
 try{if(O.freeze)O.freeze(mk);if(O.defineProperty)O.defineProperty(W,"__pgSave",{value:mk});else W.__pgSave=mk;}catch(e){}
 if(!P||P===W)return;
 var sp=typeof Storage!=="undefined"?Storage.prototype:0,po="",passive=0,cloud=0,unav=0,rel=0,tm=0,mt=0,fd=0,last=null,seq=0;
@@ -18,12 +18,24 @@ function post(k,m){
 function stop(){passive=1;tm=clr(tm);mt=clr(mt);}
 function fail(){if(!unav){unav=1;stop();post("unavailable");}}
 function ls(){try{var s=W.localStorage;if(s){s.getItem("__pg_p");return s;}}catch(e){}return 0;}
+function match(k){
+ if(!K)return 0;
+ if(typeof K==="string")return k.indexOf(K)!==-1;
+ for(var i=0;i<K.length;i++){
+  var r=K[i];
+  if(r.charAt(r.length-1)==="*"){if(k.indexOf(r.slice(0,-1))===0)return 1;}
+  else if(k===r)return 1;
+ }
+ return 0;
+}
+function keys(s){
+ for(var r=[],i=0,k;i<s.length;i++){k=s.key(i);if(k!==null&&match(k))r.push(k);}
+ return r;
+}
 function read(){
  var s=ls();if(!s)return fail(),0;
  try{
-  var ks=[],i,k,d={},v,p=[];
-  for(i=0;i<s.length;i++){k=s.key(i);if(k!==null)ks.push(k);}
-  ks.sort();
+  var ks=keys(s).sort(),i,k,d={},v,p=[];
   for(i=0;i<ks.length;i++){
    k=ks[i];v=s.getItem(k);
    if(typeof v==="string"){
@@ -79,8 +91,9 @@ function restore(d){
  if(!d||typeof d!=="object"||Array.isArray(d))return;
  try{
   oSet.call(W.sessionStorage,T+"restored","1");
-  oClr.call(s);
-  for(var k in d)if(({}).hasOwnProperty.call(d,k)&&typeof d[k]==="string")oSet.call(s,k,d[k]);
+  var rk=keys(s),i,k;
+  for(i=0;i<rk.length;i++)oRem.call(s,rk[i]);
+  for(k in d)if(({}).hasOwnProperty.call(d,k)&&typeof d[k]==="string"&&match(k))oSet.call(s,k,d[k]);
  }catch(e){return fail();}
  rel=1;++seq;tm=clr(tm);
  post("restored");W.location.reload();

@@ -5,6 +5,20 @@ export function isValidVersion(value) {
 export function isValidCommit(value) {
   return typeof value === 'string' && value.length === 40 && /^[0-9a-f]+$/i.test(value);
 }
+export function validateCloudSaveKeys(keys) {
+  if (!Array.isArray(keys) || keys.length < 1 || keys.length > 20) {
+    throw new Error('Invalid cloudSaveKeys (expected array of 1-20 strings)');
+  }
+  for (const key of keys) {
+    if (typeof key !== 'string' || key.length < 1 || key.length > 128) {
+      throw new Error('Invalid cloudSaveKeys entry (expected string of 1-128 characters)');
+    }
+    const prefix = key.endsWith('*') ? key.slice(0, -1) : key;
+    if (!prefix || prefix.includes('*')) {
+      throw new Error('Invalid cloudSaveKeys entry (* is only allowed once at the end of a non-empty prefix)');
+    }
+  }
+}
 
 export function validateManifest(game, expectedSlug) {
   if (!game || typeof game !== 'object' || Array.isArray(game)) throw new Error('game.json must be an object');
@@ -28,6 +42,7 @@ export function validateManifest(game, expectedSlug) {
   for (const key of ['featured', 'showSource', 'useCustomDomain', 'cloudSaves']) {
     if (game[key] !== undefined && typeof game[key] !== 'boolean') throw new Error(`Invalid ${key}`);
   }
+  if (game.cloudSaveKeys !== undefined) validateCloudSaveKeys(game.cloudSaveKeys);
   if (game.startQuery !== undefined && (typeof game.startQuery !== 'string' || (game.startQuery !== '' && !/^\?[^#\s]*$/.test(game.startQuery)))) throw new Error('startQuery must be empty or a query beginning with ?');
   return game;
 }
