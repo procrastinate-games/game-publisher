@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="232" viewBox="0 0 800 232" role="img" aria-labelledby="title description">
+  <title id="title">One cloud-save fix, two release paths</title>
+  <desc id="description">Before version 8, rebuild and deploy each affected game. After version 8, deploy the portal once; games load the shared fix at runtime.</desc>
+  <rect x="1" y="1" width="798" height="230" rx="18" fill="#121522" stroke="#3b4058" stroke-width="2"/>
+  <g font-family="system-ui, -apple-system, sans-serif">
+    <text x="26" y="38" fill="#f3f5ff" font-size="24" font-weight="700">One cloud-save fix, two release paths</text>
+    <rect x="24" y="57" width="366" height="150" rx="12" fill="#1e2233" stroke="#454b66"/>
+    <rect x="410" y="57" width="366" height="150" rx="12" fill="#17283a" stroke="#5d9bb5"/>
+    <text x="44" y="87" fill="#ffc093" font-size="16" font-weight="700">BEFORE V8</text>
+    <text x="430" y="87" fill="#a5eaff" font-size="16" font-weight="700">AFTER V8</text>
+    <text x="44" y="123" fill="#f3f5ff" font-size="20" font-weight="650">Rebuild and deploy every game</text>
+    <text x="430" y="123" fill="#f3f5ff" font-size="20" font-weight="650">Deploy the portal once</text>
+    <text x="44" y="160" fill="#c6cce3" font-size="16">Each game ships its own script copy.</text>
+    <text x="430" y="160" fill="#c6deea" font-size="16">Games load the shared fix at runtime.</text>
+    <text x="44" y="187" fill="#ffc093" font-size="16" font-weight="650">One release per affected game</text>
+    <text x="430" y="187" fill="#a5eaff" font-size="16" font-weight="650">No game rebuilds for shared-script fixes</text>
+  </g>
+</svg>
