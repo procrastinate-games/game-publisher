@@ -6,21 +6,11 @@ On a push to `main` it validates `public/game.json`, installs, tests and builds 
 
 ## Case study: fix cloud saves without republishing every game
 
+![Before v8, rebuild and deploy each affected game. After v8, deploy the portal once.](docs/cloud-save-deploys.svg)
+
 **Before v8:** The publishing workflow bundled a copy of the cloud-save script into each game. A fix to that shared script meant rebuilding and redeploying each affected game.
 
-```text
-Cloud-save fix → rebuild game A → deploy game A
-               → rebuild game B → deploy game B
-               → repeat for each affected game
-```
-
 **After v8:** The workflow ships a small loader instead. When a game is embedded on the portal, the loader fetches the shared cloud-save script from that portal at runtime.
-
-```text
-Cloud-save fix → deploy the portal once
-                   ↑
-        game A loader · game B loader · …
-```
 
 The move to v8 required a one-time republish to install the loader. After that, a fix to the shared script can ship in one portal deploy, without rebuilding the games. Changes to a game or the loader itself still go through the game publishing workflow.
 
