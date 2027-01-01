@@ -21,11 +21,25 @@ on:
       platform-ref:
         description: game-publisher ref for the platform scripts. Keep it equal to the ref in `uses:`.
         type: string
-        default: v8
+        default: v9
+      itch-game:
+        description: Last part of the game's itch.io address, e.g. bee-rush. Empty keeps the game on the portal only.
+        type: string
+        default: ''
+      itch-build-command:
+        description: Optional separate itch.io build. Empty reuses the tested dist/.
+        type: string
+        default: ''
+      itch-dir:
+        description: Directory written by itch-build-command.
+        type: string
+        default: dist
 
 jobs:
   publish:
     runs-on: ${{ inputs.runs-on }}
+    outputs:
+      itch: ${{ steps.itch.outputs.version }}
     timeout-minutes: 30
     concurrency:
       group: publish-${{ github.repository }}
@@ -72,6 +86,16 @@ jobs:
         if: hashFiles('package.json') != '' && inputs.post-build-command != ''
         run: ${{ inputs.post-build-command }}
 
+      # Taken before portal metadata is added. Checked here, so both channels get a release or neither does.
+      - name: Build the itch.io edition
+        if: steps.manifest.outputs.public == 'true' && inputs.itch-game != '' && inputs.itch-build-command != ''
+        run: ${{ inputs.itch-build-command }}
+      - name: Set aside the itch.io edition
+        if: steps.manifest.outputs.public == 'true' && inputs.itch-game != ''
+        env:
+          ITCH_DIR: ${{ inputs.itch-dir }}
+        run: cp -R "$ITCH_DIR" "$RUNNER_TEMP/itch-build"
+
       - name: Stamp published version and commit
         if: steps.manifest.outputs.publish == 'true'
         run: node "$PLATFORM/scripts/stamp-manifest.mjs"
@@ -93,6 +117,19 @@ jobs:
       - name: Smoke-test the production build
         if: steps.manifest.outputs.publish == 'true'
         run: node "$PLATFORM/scripts/smoke.mjs"
+      - name: Check the itch.io package
+        if: steps.manifest.outputs.public == 'true' && inputs.itch-game != ''
+        env:
+          ITCH_GAME: ${{ inputs.itch-game }}
+        run: node "$PLATFORM/scripts/itch.mjs" prepare "$RUNNER_TEMP/itch-build" "$RUNNER_TEMP/itch-package"
+      - name: Hand over the itch.io package
+        if: steps.manifest.outputs.public == 'true' && inputs.itch-game != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: itch-package
+          path: ${{ runner.temp }}/itch-package
+          if-no-files-found: error
+          retention-days: 30
       - name: Reject an outdated release
         if: steps.manifest.outputs.publish == 'true'
         run: |
@@ -126,3 +163,51 @@ jobs:
         env:
           PORTAL_DISPATCH_TOKEN: ${{ secrets.PORTAL_DISPATCH_TOKEN }}
         run: node "$PLATFORM/scripts/dispatch.mjs"
+      - name: Queue the itch.io release
+        id: itch
+        if: steps.manifest.outputs.public == 'true' && inputs.itch-game != ''
+        run: echo "version=$(node -p "require('./dist/game.json').version ?? '0.0.0'")+${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  # Separate job: the itch.io key covers the whole studio account, so it never shares a runner with game code.
+  # If itch.io is down, the portal stays published and this job can be re-run alone.
+  itch:
+    needs: publish
+    if: needs.publish.outputs.itch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: itch-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: procrastinate-games/game-publisher
+          ref: ${{ inputs.platform-ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: itch-package
+          path: ${{ runner.temp }}/itch-package
+      # The official uploader (MIT), pinned. Update the version and the checksum from its release page together.
+      - name: Get butler
+        env:
+          VERSION: v15.32.0
+          SHA256: 5db7b053fc9b578b86ffaf3520a12b952eb95c9225171cc5720dfbc9fe4574b3
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o butler.zip "https://github.com/itchio/butler/releases/download/$VERSION/butler-linux-amd64.zip"
+          echo "$SHA256  butler.zip" | sha256sum -c -
+          unzip -q butler.zip -d butler
+          chmod +x butler/linux-amd64/butler
+      - name: Reject an outdated release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" -q .sha)" = "$GITHUB_SHA"
+      - name: Publish on itch.io
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          ITCH_GAME: ${{ inputs.itch-game }}
+          ITCH_VERSION: ${{ needs.publish.outputs.itch }}
+        run: node scripts/itch.mjs push "$RUNNER_TEMP/itch-package" "$RUNNER_TEMP/butler/linux-amd64/butler"
