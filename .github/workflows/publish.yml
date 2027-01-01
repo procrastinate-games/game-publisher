@@ -93,6 +93,15 @@ jobs:
       - name: Smoke-test the production build
         if: steps.manifest.outputs.publish == 'true'
         run: node "$PLATFORM/scripts/smoke.mjs"
+      - name: Check migrated static games with the pinned cf before publication
+        if: steps.manifest.outputs.publish == 'true'
+        env:
+          CF_SEND_TELEMETRY: 'false'
+          CF_DELEGATION: '1'
+        run: |
+          if [ -f cloudflare.config.ts ]; then
+            "$PLATFORM/node_modules/.bin/cf" workers versions create dist --dry-run
+          fi
       - name: Reject an outdated release
         if: steps.manifest.outputs.publish == 'true'
         run: |
@@ -111,6 +120,7 @@ jobs:
           if [ ! -e wrangler.jsonc ] && [ ! -e wrangler.json ] && [ ! -e wrangler.toml ]; then
             cp "$PLATFORM/wrangler.default.jsonc" wrangler.jsonc
           fi
+          # cf 1.4.0 cannot preserve remote variables with --keep-vars.
           "$PLATFORM/node_modules/.bin/wrangler" deploy --name "pg-${GITHUB_REPOSITORY#*/}" --keep-vars
       - name: Connect platform subdomain
         if: steps.manifest.outputs.publish == 'true' && steps.manifest.outputs.custom_domain == 'true'
