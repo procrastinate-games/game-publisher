@@ -115,11 +115,11 @@ With `itch-game` set, a push to `main` releases the same commit on the portal an
 itch.io has no API for creating or editing pages, so connect each game once:
 
 1. Create its page by hand: text, cover, screenshots, AI disclosure. itch.io forbids mass-created pages, so add games one at a time.
-2. Push the first build from a trusted machine: `butler push --hidden <package> gamestoprocrastinateto/<itch-game>:html5`.
-3. On the edit page mark that upload "This file will be played in the browser", unhide it and remove the earlier manual ZIP.
+2. Push the first build from a trusted machine: `butler push --hidden <package> gamestoprocrastinateto/<itch-game>:html5`. The page keeps playing its current file.
+3. Open the edit page and save it once: until then a hidden browser file shows no checkboxes. Then in one save untick "This file will be played in the browser" on the old ZIP and hide it, unhide the new file and tick it. Reload and check that text, frame size and theme are unchanged.
 4. Add the `BUTLER_API_KEY` secret to the game repository and `itch-game` to its `publish.yml`.
 
-The release stops with an explanation if the channel is missing or not marked as playable, so an unfinished page never receives a stray download.
+The release stops with an explanation if the channel is missing or the page plays another file, so an unfinished page never receives a stray download. Success means the public page serves the new build number.
 
 ## Game addresses and discovery
 

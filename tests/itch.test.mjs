@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { access, mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { itchTarget, packBuild, pushBuild, readChannel, smokeInFrame } from '../scripts/itch.mjs';
+import { itchTarget, packBuild, pushBuild, readChannel, readPage, smokeInFrame } from '../scripts/itch.mjs';
 
 async function withBuild(files, body) {
   const root = await mkdtemp(join(tmpdir(), 'itch-'));
@@ -18,8 +18,20 @@ async function withBuild(files, body) {
 }
 const page = '<!doctype html><main id="app"></main><script type="module" src="./assets/game.js"></script>';
 const script = 'document.querySelector("#app").textContent = "ready " + location.pathname;';
-const playable = (version, id = 1) => ({ channels: { html5: { upload: { type: 'html' }, head: { id, user_version: version } } } });
-const api = (...answers) => async () => Response.json(answers.length > 1 ? answers.shift() : answers[0]);
+const channel = (version, build = 1, upload = 7) => ({ channels: { html5: { upload: { id: upload, type: 'html' }, head: { id: build, user_version: version } } } });
+const served = (build, upload = 7) => `<div data-iframe="src=&quot;https://html-classic.itch.zone/html/${upload}${build ? `-${build}` : ''}/index.html?v=1&quot;">`;
+const loader = String.raw`<span>Loading game for the first time...</span><script>{"load_url":"https:\/\/a.itch.io\/b\/html_url\/7?sig=x%3D"}</script>`;
+// Answers each address in turn, repeating the last one.
+function itch({ api, page, visits = [] }) {
+  const next = list => (list.length > 1 ? list.shift() : list[0]);
+  return async url => {
+    if (String(url).startsWith('https://api.itch.io/')) return Response.json(next(api));
+    if (String(url).includes('/html_url/')) { visits.push(String(url)); return Response.json({ status: 'extracting' }); }
+    assert.equal(String(url), 'https://a.itch.io/b');
+    const answer = next(page);
+    return typeof answer === 'number' ? new Response('', { status: answer }) : new Response(answer);
+  };
+}
 
 test('accepts only a plain page name of the studio account', () => {
   assert.equal(itchTarget('silk-rook'), 'gamestoprocrastinateto/silk-rook');
@@ -57,31 +69,49 @@ test('plays the package in a cross-origin frame and catches missing files', asyn
   await withBuild({ 'index.html': page, 'assets/game.js': `${script} fetch("/music.mp3");` }, ({ source }) => assert.rejects(smokeInFrame(source), /HTTP 404/));
 });
 
-test('never pushes to a page that is not connected, not playable or not ours', async () => {
+const options = { target: 'a/b', directory: 'x', version: '1.0.1+abc', key: 'k', wait: async () => {}, notice: () => {} };
+
+test('never pushes to a page that is not connected, plays another file or refuses the key', async () => {
   const run = () => assert.fail('must not push');
-  const options = { target: 'a/b', directory: 'x', version: '1.0.0+abc', key: 'k', run };
-  await assert.rejects(pushBuild({ ...options, request: api({ channels: {} }) }), /Connect the page first/);
-  await assert.rejects(pushBuild({ ...options, request: api({ channels: { html5: { upload: { type: 'default' } } } }) }), /played in the browser/);
-  await assert.rejects(pushBuild({ ...options, request: async () => Response.json({ errors: ['invalid key'] }, { status: 403 }) }), /invalid key/);
+  await assert.rejects(pushBuild({ ...options, run, request: itch({ api: [{ channels: {} }] }) }), /Connect the page first/);
+  // Seen on the real Silk Rook page: the API already says "html" while the old ZIP is still played.
+  await assert.rejects(pushBuild({ ...options, run, request: itch({ api: [channel('1.0.0+old')], page: [served(null, 5)] }) }), /does not play its html5 channel/);
+  await assert.rejects(pushBuild({ ...options, run, request: async () => Response.json({ errors: ['invalid key'] }, { status: 403 }) }), /invalid key/);
+  await assert.rejects(pushBuild({ ...options, run, version: '' }), /Missing ITCH_VERSION/);
 });
 
-test('pushes once and waits until the new build is the live one', async () => {
+test('pushes once and waits until visitors get the new build', async () => {
   const calls = [];
-  const options = { target: 'a/b', directory: 'x', version: '1.0.1+abc', key: 'k', run: args => calls.push(args), wait: async () => {} };
-  const result = await pushBuild({ ...options, request: api(playable('1.0.0+old'), playable('1.0.0+old'), playable('1.0.1+abc', 2)) });
-  assert.deepEqual(result, { changed: true, playable: true, build: 2, version: '1.0.1+abc' });
+  const visits = [];
+  const run = args => calls.push(args);
+  const result = await pushBuild({ ...options, run, request: itch({
+    api: [channel('1.0.0+old'), channel('1.0.0+old'), channel('1.0.1+abc', 2)],
+    page: [served(1), served(1), loader, served(2)],
+    visits,
+  }) });
+  assert.deepEqual(result, { changed: true, confirmed: true, upload: 7, build: 2, version: '1.0.1+abc' });
   assert.deepEqual(calls, [['push', 'x', 'a/b:html5', '--userversion=1.0.1+abc']]);
-  await assert.rejects(pushBuild({ ...options, attempts: 2, request: api(playable('1.0.0+old')) }), /in time/);
-
-  calls.length = 0;
-  assert.equal((await pushBuild({ ...options, request: api(playable('1.0.1+abc')) })).changed, false);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(visits, ['https://a.itch.io/b/html_url/7?sig=x%3D']);
+  await assert.rejects(pushBuild({ ...options, run, attempts: 2, request: itch({ api: [channel('1.0.0+old'), channel('1.0.1+abc', 2)], page: [served(1)] }) }), /still plays another build/);
+  await assert.rejects(pushBuild({ ...options, run, attempts: 2, request: itch({ api: [channel('1.0.0+old')], page: [served(1)] }) }), /still processing/);
 });
 
-test('sends the key only in the authorization header', async () => {
+test('a repeated run sends nothing, and a blocked page check is reported', async () => {
+  const run = () => assert.fail('must not push');
+  const again = await pushBuild({ ...options, run, request: itch({ api: [channel('1.0.1+abc', 2)], page: [served(2)] }) });
+  assert.deepEqual([again.changed, again.confirmed], [false, true]);
+  const notices = [];
+  const blocked = await pushBuild({ ...options, run: () => {}, notice: line => notices.push(line), request: itch({ api: [channel('1.0.0+old'), channel('1.0.1+abc', 2)], page: [403] }) });
+  assert.equal(blocked.confirmed, false);
+  assert.match(notices[0], /HTTP 403/);
+});
+
+test('sends the key only to the API, in the authorization header', async () => {
   await readChannel('a/b', 'secret-key', async (url, { headers }) => {
     assert.ok(!String(url).includes('secret-key'));
     assert.equal(headers.Authorization, 'Bearer secret-key');
-    return Response.json(playable('1.0.0'));
+    return Response.json(channel('1.0.0'));
   });
+  await readPage('a/b', async (_, init) => { assert.equal(init.headers, undefined); return new Response(loader); });
+  await readPage('a/b', async url => { assert.ok(!String(url).includes('evil')); return new Response(loader.replace('a.itch.io', 'evil.example')); });
 });

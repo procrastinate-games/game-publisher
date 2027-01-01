@@ -90,33 +90,56 @@ export async function readChannel(target, key, request = fetch) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok || body.errors) throw new Error(`itch.io refused ${target}: ${body.errors?.join(', ') ?? `HTTP ${response.status}`}`);
   const channel = body.channels?.[CHANNEL];
-  if (!channel) return null;
-  return {
-    playable: channel.upload?.type === 'html',
-    build: channel.head?.id ?? null,
-    version: channel.head?.user_version ?? channel.head?.userVersion ?? null,
-  };
+  if (!channel?.upload) return null;
+  return { upload: channel.upload.id, build: channel.head?.id ?? null, version: channel.head?.user_version ?? null };
+}
+
+// What visitors get. The API reports type "html" even while the page still plays another file, so only the page itself is proof.
+export async function readPage(target, request = fetch) {
+  const [account, game] = target.split('/');
+  const origin = `https://${account}.itch.io/`;
+  const response = await request(`${origin}${game}`, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+  if (!response.ok) return { status: response.status };
+  const html = await response.text();
+  const [, upload, build] = html.match(/itch\.zone\/html\/(\d+)(?:-(\d+))?\//) ?? [];
+  // itch.io unpacks a new build on the first visit and shows a loader meanwhile. Make that visit, so no player waits.
+  const loading = !upload && html.includes('Loading game for the first time');
+  const unpack = loading ? html.match(/"load_url":"([^"]+)"/)?.[1].replaceAll('\\/', '/') : null;
+  if (unpack?.startsWith(origin)) await request(unpack, { signal: AbortSignal.timeout(20000) });
+  return { status: response.status, upload: Number(upload) || null, build: Number(build) || null, loading };
 }
 
 export async function pushBuild({
-  target, directory, butler, version, key, request = fetch,
+  target, directory, butler, version, key, request = fetch, notice = console.log,
   run = args => execFileSync(butler, args, { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: process.env.HOME, BUTLER_API_KEY: key } }),
-  wait = ms => new Promise(done => setTimeout(done, ms)), attempts = 24,
+  wait = ms => new Promise(done => setTimeout(done, ms)), attempts = 36,
 }) {
   if (!version) throw new Error('Missing ITCH_VERSION');
   const before = await readChannel(target, key, request);
-  // Without this check the first push would add a plain download next to the game on a public page.
+  // Without these checks a push could add a plain download next to the game, or update a file nobody plays.
   if (!before) throw new Error(`${target} has no ${CHANNEL} channel yet. Connect the page first, see "itch.io" in the game-publisher README`);
-  if (!before.playable) throw new Error(`${target}:${CHANNEL} is not marked "This file will be played in the browser" on its edit page`);
-  // A repeated run of the same commit has nothing to send.
-  if (before.version === version) return { changed: false, ...before };
-  run(['push', directory, `${target}:${CHANNEL}`, `--userversion=${version}`]);
+  const page = await readPage(target, request);
+  if (page.status === 200 && !page.loading && page.upload !== before.upload) throw new Error(`The page of ${target} does not play its ${CHANNEL} channel. Tick "This file will be played in the browser" for that file on the edit page`);
+
+  // A repeated run of the same commit has nothing to send, but still checks the page.
+  const changed = before.version !== version;
+  if (changed) run(['push', directory, `${target}:${CHANNEL}`, `--userversion=${version}`]);
+  let state = 'the build is still processing';
   for (let attempt = 0; attempt < attempts; attempt++) {
     const now = await readChannel(target, key, request);
-    if (now?.version === version) return { changed: true, ...now };
+    if (now?.version === version) {
+      const live = await readPage(target, request);
+      if (live.status === 200 && live.upload === now.upload && live.build === now.build) return { changed, confirmed: true, ...now };
+      // itch.io may refuse automated visitors. The upload itself is confirmed by the API.
+      if (live.status === 403 || live.status === 429) {
+        notice(`Warning: itch.io answered HTTP ${live.status}, so the public page was not checked`);
+        return { changed, confirmed: false, ...now };
+      }
+      state = live.loading ? 'the page is still loading it' : 'the page still plays another build';
+    }
     await wait(5000);
   }
-  throw new Error(`itch.io has not published ${version} in time. Check the build status on the edit page`);
+  throw new Error(`itch.io does not serve ${version} yet: ${state}. Check the edit page, then re-run this job`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
@@ -132,7 +155,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const target = itchTarget(process.env.ITCH_GAME);
     const result = await pushBuild({ target, directory, butler: extra, version: process.env.ITCH_VERSION, key });
     const url = `https://${ACCOUNT}.itch.io/${process.env.ITCH_GAME}`;
-    const line = result.changed ? `Published ${result.version} on ${url}` : `${url} already has ${result.version}`;
+    const line = `${result.changed ? 'Published' : 'Already published'}: ${result.version} on ${url}${result.confirmed ? '' : ' (page not checked)'}`;
     console.log(line);
     if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
   } else throw new Error('Usage: itch.mjs prepare <build-dir> <package-dir> | push <package-dir> <butler>');
