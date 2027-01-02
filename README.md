@@ -118,6 +118,9 @@ itch.io has no API for creating or editing pages, so connect each game once:
 2. Push the first build from a trusted machine: `butler push --hidden <package> gamestoprocrastinateto/<itch-game>:html5`. The page keeps playing its current file.
 3. Open the edit page and save it once: until then a hidden browser file shows no checkboxes. Then in one save untick "This file will be played in the browser" on the old ZIP and hide it, unhide the new file and tick it. Reload and check that text, frame size and theme are unchanged.
 4. Add the `BUTLER_API_KEY` secret to the game repository and `itch-game` to its `publish.yml`.
+5. Push to `main`. Open the public page as a guest and play the game on both channels. Then keep a copy of the old hidden ZIP and delete it on the edit page.
+
+Silk Rook, Prism Post and Bee Rush have released this way since 2 January 2027. Their `itch` job takes about half a minute.
 
 Nothing is uploaded if the channel is missing, the page plays another file or the page cannot be checked, so an unfinished page never receives a stray download. Success means the public page serves the new build number.
 
