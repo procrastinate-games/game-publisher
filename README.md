@@ -91,7 +91,7 @@ Each game follows the version tag in its own `publish.yml`. Published tags are n
 
 | Version | Change |
 | --- | --- |
-| `v9` | Optional second release channel: games with `itch-game` also update their itch.io page from the same push. Games without it behave as in `v8`. |
+| `v9` | Optional second release channel: games with `itch-game` also update their itch.io page from the same push. Games with their own `cloudflare.config.ts` also get a non-publishing check by the pinned Cloudflare CLI. Everything else behaves as in `v8`. |
 | `v8` | Replaces the baked-in cloud-save snippet with a tiny inline loader in `dist/index.html` that loads `<portal-origin>/pg-save/v1.js` when embedded by an allowed portal origin; cloud-save fixes now ship with portal deploys without republishing games. |
 | `v7` | Filters cloud-save `localStorage` keys per game (default: keys containing `slug`; optional `cloudSaveKeys` exact/prefix list in `game.json`), keeping foreign keys out of snapshots and untouched during restore. |
 | `v6` | After a cloud restore the snippet drops the game's own `localStorage` writes until the page reloads, so a save written during unload cannot overwrite the restored progress (found on staging: tiny-town-merge saves on unload). |
@@ -149,3 +149,7 @@ The portal-served script itself lives in `pg-website` at `public/pg-save/v1.js` 
 - **Explicit `cloudSaveKeys`**: optional array of 1–20 strings (1–128 characters each) in `public/game.json`, where each entry is an exact key name or a non-empty prefix ending with a single `*` (for example `["missileCommand", "littlejs.global", "tiny-town-merge:*"]`). Open-source games with generic keys (such as LittleJS `missileCommand` and `littlejs.global`) must list them explicitly in `cloudSaveKeys`.
 
 Games whose saves live in IndexedDB rather than `localStorage` (such as `voxel-frontier` and `tidewatch`) can opt out of loader injection by setting `"cloudSaves": false` in `public/game.json` (any `cloudSaveKeys` field is still validated by the schema and ignored during injection).
+
+## Cloudflare CLI
+
+The shared workflow uses pinned cf 1.4.0 for a non-publishing check of dist when a game supplies cloudflare.config.ts. Run this after the final metadata, SEO and save-loader changes. Use Node 22.19 or later. Preserve the existing smoke, freshness and live checks. Wrangler still publishes with --keep-vars while the equivalent preservation of remote variables is unverified. Older callers retain the platform fallback. Release this workflow under a separately approved platform version before changing any caller pin.
