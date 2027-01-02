@@ -103,7 +103,7 @@ Each game follows the version tag in its own `publish.yml`. Published tags are n
 
 ## itch.io
 
-With `itch-game` set, a push to `main` releases the same commit on the portal and on `https://gamestoprocrastinateto.itch.io/<itch-game>`. The `publish` job packs the build without catalog files, rejects anything itch.io cannot serve (root-relative addresses, LFS pointers, size limits) and plays it in a cross-origin iframe before either channel is updated. A separate `itch` job then uploads it with the official [butler](https://itch.io/docs/butler/) and waits until the new version is live. That job can be re-run alone if itch.io is down. `hidden` and `draft` games are never sent.
+With `itch-game` set, a push to `main` releases the same commit on the portal and on `https://gamestoprocrastinateto.itch.io/<itch-game>`. The `publish` job packs the build without catalog files, rejects anything itch.io cannot serve (root-relative addresses, LFS pointers, size limits) and plays it in a cross-origin iframe before either channel is updated. A separate `itch` job then uploads it with the official [butler](https://itch.io/docs/butler/) and waits until the new version is live. That job can be re-run alone if itch.io is down. Re-run only the newest release: an old one stops as outdated, and if a newer `itch` job was waiting, GitHub cancels it and it needs a re-run too. `hidden` and `draft` games are never sent.
 
 ```yaml
     with:
@@ -119,7 +119,7 @@ itch.io has no API for creating or editing pages, so connect each game once:
 3. Open the edit page and save it once: until then a hidden browser file shows no checkboxes. Then in one save untick "This file will be played in the browser" on the old ZIP and hide it, unhide the new file and tick it. Reload and check that text, frame size and theme are unchanged.
 4. Add the `BUTLER_API_KEY` secret to the game repository and `itch-game` to its `publish.yml`.
 
-The release stops with an explanation if the channel is missing or the page plays another file, so an unfinished page never receives a stray download. Success means the public page serves the new build number.
+Nothing is uploaded if the channel is missing, the page plays another file or the page cannot be checked, so an unfinished page never receives a stray download. Success means the public page serves the new build number.
 
 ## Game addresses and discovery
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { access, mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { itchTarget, packBuild, pushBuild, readChannel, readPage, smokeInFrame } from '../scripts/itch.mjs';
@@ -25,8 +25,11 @@ const loader = String.raw`<span>Loading game for the first time...</span><script
 function itch({ api, page, visits = [] }) {
   const next = list => (list.length > 1 ? list.shift() : list[0]);
   return async url => {
-    if (String(url).startsWith('https://api.itch.io/')) return Response.json(next(api));
-    if (String(url).includes('/html_url/')) { visits.push(String(url)); return Response.json({ status: 'extracting' }); }
+    if (String(url).startsWith('https://api.itch.io/')) {
+      const answer = next(api);
+      return typeof answer === 'number' ? new Response('', { status: answer }) : Response.json(answer);
+    }
+    if (String(url).includes('/html_url/')) { visits.push(String(url)); throw new Error('The operation timed out'); }
     assert.equal(String(url), 'https://a.itch.io/b');
     const answer = next(page);
     return typeof answer === 'number' ? new Response('', { status: answer }) : new Response(answer);
@@ -76,6 +79,8 @@ test('never pushes to a page that is not connected, plays another file or refuse
   await assert.rejects(pushBuild({ ...options, run, request: itch({ api: [{ channels: {} }] }) }), /Connect the page first/);
   // Seen on the real Silk Rook page: the API already says "html" while the old ZIP is still played.
   await assert.rejects(pushBuild({ ...options, run, request: itch({ api: [channel('1.0.0+old')], page: [served(null, 5)] }) }), /does not play its html5 channel/);
+  await assert.rejects(pushBuild({ ...options, run, request: itch({ api: [channel('1.0.0+old', 1, 8)], page: [loader] }) }), /does not play its html5 channel/);
+  for (const status of [403, 404, 429, 503]) await assert.rejects(pushBuild({ ...options, run, request: itch({ api: [channel('1.0.0+old')], page: [status] }) }), new RegExp(`HTTP ${status}\\), so nothing was uploaded`));
   await assert.rejects(pushBuild({ ...options, run, request: async () => Response.json({ errors: ['invalid key'] }, { status: 403 }) }), /invalid key/);
   await assert.rejects(pushBuild({ ...options, run, version: '' }), /Missing ITCH_VERSION/);
 });
@@ -101,9 +106,30 @@ test('a repeated run sends nothing, and a blocked page check is reported', async
   const again = await pushBuild({ ...options, run, request: itch({ api: [channel('1.0.1+abc', 2)], page: [served(2)] }) });
   assert.deepEqual([again.changed, again.confirmed], [false, true]);
   const notices = [];
-  const blocked = await pushBuild({ ...options, run: () => {}, notice: line => notices.push(line), request: itch({ api: [channel('1.0.0+old'), channel('1.0.1+abc', 2)], page: [403] }) });
+  const blocked = await pushBuild({ ...options, run: () => {}, notice: line => notices.push(line), request: itch({ api: [channel('1.0.0+old'), channel('1.0.1+abc', 2)], page: [503, served(1), 403] }) });
   assert.equal(blocked.confirmed, false);
   assert.match(notices[0], /HTTP 403/);
+});
+
+test('a failed request after the upload does not fail the release', async () => {
+  const calls = [];
+  const result = await pushBuild({ ...options, run: args => calls.push(args), request: itch({
+    api: [channel('1.0.0+old'), 502, channel('1.0.1+abc', 2)],
+    page: [loader, 503, served(2)],
+  }) });
+  assert.deepEqual([calls.length, result.confirmed], [1, true]);
+  await assert.rejects(pushBuild({ ...options, run: () => {}, attempts: 2, request: itch({ api: [channel('1.0.0+old'), 502], page: [served(1)] }) }), /last check failed \(itch\.io refused a\/b: HTTP 502/);
+});
+
+test('the workflow keeps the account key away from game code and the portal first', async () => {
+  const workflow = await readFile(new URL('../.github/workflows/publish.yml', import.meta.url), 'utf8');
+  const [publish, itchJob] = workflow.split(/^  itch:$/m);
+  assert.ok(!publish.includes('BUTLER_API_KEY'));
+  assert.equal(itchJob.match(/secrets\./g).length, 1);
+  assert.ok(!/npm |inputs\.(?:test|itch-build|post-build)/.test(itchJob));
+  assert.match(itchJob, /needs: publish\n    if: needs\.publish\.outputs\.itch != ''/);
+  for (const step of publish.split(/^      - /m).filter(text => /inputs\.itch-|itch-package/.test(text) && text.startsWith('name:'))) assert.match(step, /outputs\.public == 'true' && inputs\.itch-game != ''/);
+  assert.ok(publish.indexOf('name: Hand over the itch.io package') > publish.indexOf('name: Verify live game'));
 });
 
 test('sends the key only to the API, in the authorization header', async () => {

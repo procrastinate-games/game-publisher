@@ -101,11 +101,15 @@ export async function readPage(target, request = fetch) {
   const response = await request(`${origin}${game}`, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
   if (!response.ok) return { status: response.status };
   const html = await response.text();
-  const [, upload, build] = html.match(/itch\.zone\/html\/(\d+)(?:-(\d+))?\//) ?? [];
+  let [, upload, build] = html.match(/itch\.zone\/html\/(\d+)(?:-(\d+))?\//) ?? [];
   // itch.io unpacks a new build on the first visit and shows a loader meanwhile. Make that visit, so no player waits.
   const loading = !upload && html.includes('Loading game for the first time');
   const unpack = loading ? html.match(/"load_url":"([^"]+)"/)?.[1].replaceAll('\\/', '/') : null;
-  if (unpack?.startsWith(origin)) await request(unpack, { signal: AbortSignal.timeout(20000) });
+  if (unpack?.startsWith(origin)) {
+    upload = unpack.match(/\/html_url\/(\d+)/)?.[1];
+    // Unpacking goes on without us, the next look at the page tells the result.
+    await request(unpack, { signal: AbortSignal.timeout(20000) }).catch(() => {});
+  }
   return { status: response.status, upload: Number(upload) || null, build: Number(build) || null, loading };
 }
 
@@ -118,24 +122,33 @@ export async function pushBuild({
   const before = await readChannel(target, key, request);
   // Without these checks a push could add a plain download next to the game, or update a file nobody plays.
   if (!before) throw new Error(`${target} has no ${CHANNEL} channel yet. Connect the page first, see "itch.io" in the game-publisher README`);
-  const page = await readPage(target, request);
-  if (page.status === 200 && !page.loading && page.upload !== before.upload) throw new Error(`The page of ${target} does not play its ${CHANNEL} channel. Tick "This file will be played in the browser" for that file on the edit page`);
+  let page;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await wait(5000);
+    page = await readPage(target, request).catch(error => ({ status: error.message }));
+    if (page.status === 200) break;
+  }
+  if (page.status !== 200) throw new Error(`Cannot check the page of ${target} (${typeof page.status === 'number' ? `HTTP ${page.status}` : page.status}), so nothing was uploaded. Re-run this job later`);
+  if (page.upload !== before.upload) throw new Error(`The page of ${target} does not play its ${CHANNEL} channel. Tick "This file will be played in the browser" for that file on the edit page`);
 
   // A repeated run of the same commit has nothing to send, but still checks the page.
   const changed = before.version !== version;
   if (changed) run(['push', directory, `${target}:${CHANNEL}`, `--userversion=${version}`]);
   let state = 'the build is still processing';
   for (let attempt = 0; attempt < attempts; attempt++) {
-    const now = await readChannel(target, key, request);
-    if (now?.version === version) {
-      const live = await readPage(target, request);
+    let now, live;
+    try {
+      now = await readChannel(target, key, request);
+      if (now?.version === version) live = await readPage(target, request);
+    } catch (error) { state = `the last check failed (${error.message})`; } // The upload is done, one failed request proves nothing.
+    if (live) {
       if (live.status === 200 && live.upload === now.upload && live.build === now.build) return { changed, confirmed: true, ...now };
       // itch.io may refuse automated visitors. The upload itself is confirmed by the API.
       if (live.status === 403 || live.status === 429) {
         notice(`Warning: itch.io answered HTTP ${live.status}, so the public page was not checked`);
         return { changed, confirmed: false, ...now };
       }
-      state = live.loading ? 'the page is still loading it' : 'the page still plays another build';
+      state = live.status !== 200 ? `the page answered HTTP ${live.status}` : live.loading ? 'the page is still loading it' : 'the page still plays another build';
     }
     await wait(5000);
   }

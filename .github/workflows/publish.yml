@@ -86,6 +86,15 @@ jobs:
         if: hashFiles('package.json') != '' && inputs.post-build-command != ''
         run: ${{ inputs.post-build-command }}
 
+      # Otherwise one channel would silently get the edition made for the other.
+      - name: Check the itch.io options
+        if: steps.manifest.outputs.public == 'true' && inputs.itch-game != '' && inputs.itch-build-command != ''
+        env:
+          ITCH_DIR: ${{ inputs.itch-dir }}
+        run: |
+          case "$(realpath -m "$ITCH_DIR")/" in
+            "$PWD/dist/"*) echo 'itch-build-command needs its own itch-dir outside dist/'; exit 1 ;;
+          esac
       # Taken before portal metadata is added. Checked here, so both channels get a release or neither does.
       - name: Build the itch.io edition
         if: steps.manifest.outputs.public == 'true' && inputs.itch-game != '' && inputs.itch-build-command != ''
@@ -131,14 +140,6 @@ jobs:
         env:
           ITCH_GAME: ${{ inputs.itch-game }}
         run: node "$PLATFORM/scripts/itch.mjs" prepare "$RUNNER_TEMP/itch-build" "$RUNNER_TEMP/itch-package"
-      - name: Hand over the itch.io package
-        if: steps.manifest.outputs.public == 'true' && inputs.itch-game != ''
-        uses: actions/upload-artifact@v7
-        with:
-          name: itch-package
-          path: ${{ runner.temp }}/itch-package
-          if-no-files-found: error
-          retention-days: 30
       - name: Reject an outdated release
         if: steps.manifest.outputs.publish == 'true'
         run: |
@@ -173,6 +174,15 @@ jobs:
         env:
           PORTAL_DISPATCH_TOKEN: ${{ secrets.PORTAL_DISPATCH_TOKEN }}
         run: node "$PLATFORM/scripts/dispatch.mjs"
+      - name: Hand over the itch.io package
+        if: steps.manifest.outputs.public == 'true' && inputs.itch-game != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: itch-package
+          path: ${{ runner.temp }}/itch-package
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
       - name: Queue the itch.io release
         id: itch
         if: steps.manifest.outputs.public == 'true' && inputs.itch-game != ''
