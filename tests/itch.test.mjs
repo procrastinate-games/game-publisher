@@ -129,6 +129,8 @@ test('the workflow keeps the account key away from game code and the portal firs
   assert.ok(!/npm |inputs\.(?:test|itch-build|post-build)/.test(itchJob));
   assert.match(itchJob, /needs: publish\n    if: needs\.publish\.outputs\.itch != ''/);
   for (const step of publish.split(/^      - /m).filter(text => /inputs\.itch-|itch-package/.test(text) && text.startsWith('name:'))) assert.match(step, /outputs\.public == 'true' && inputs\.itch-game != ''/);
+  assert.match(publish, /name: Check the itch\.io options/);
+  assert.match(publish, /overwrite: true/);
   assert.ok(publish.indexOf('name: Hand over the itch.io package') > publish.indexOf('name: Verify live game'));
 });
 
