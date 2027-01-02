@@ -30,7 +30,7 @@ permissions:
   contents: read
 jobs:
   publish:
-    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v8
+    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v9
     secrets: inherit
 ```
 
@@ -44,14 +44,17 @@ jobs:
 | `post-build-command` | empty | Game checks after the build, e.g. browser regressions against `dist/`. |
 | `runs-on` | `ubuntu-latest` | Runner label. |
 | `node-version` | `24` | Node.js for the game build. |
-| `platform-ref` | `v8` | Ref of this repository's scripts. Keep it equal to the ref in `uses:`; change both only to test a branch. |
+| `platform-ref` | `v9` | Ref of this repository's scripts. Keep it equal to the ref in `uses:`; change both only to test a branch. |
+| `itch-game` | empty | Last part of the game's itch.io address. Set it to release on itch.io too, see [itch.io](#itchio). |
+| `itch-build-command` | empty | Separate itch.io build, when the page needs its own layout. Empty reuses `dist/`. |
+| `itch-dir` | `dist` | Directory written by `itch-build-command`. |
 
 Example with game-specific checks:
 
 ```yaml
 jobs:
   publish:
-    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v8
+    uses: procrastinate-games/game-publisher/.github/workflows/publish.yml@v9
     secrets: inherit
     with:
       test-command: npm run test:unit
@@ -69,7 +72,7 @@ Commands run as written in the calling repository; keep them in that repository'
 Local check before pushing, from the game repository:
 
 ```bash
-npx --yes github:procrastinate-games/game-publisher#v8
+npx --yes github:procrastinate-games/game-publisher#v9
 ```
 
 ## Releasing changes
@@ -88,6 +91,7 @@ Each game follows the version tag in its own `publish.yml`. Published tags are n
 
 | Version | Change |
 | --- | --- |
+| `v9` | Optional second release channel: games with `itch-game` also update their itch.io page from the same push. Games with their own `cloudflare.config.ts` also get a non-publishing check by the pinned Cloudflare CLI. Everything else behaves as in `v8`. |
 | `v8` | Replaces the baked-in cloud-save snippet with a tiny inline loader in `dist/index.html` that loads `<portal-origin>/pg-save/v1.js` when embedded by an allowed portal origin; cloud-save fixes now ship with portal deploys without republishing games. |
 | `v7` | Filters cloud-save `localStorage` keys per game (default: keys containing `slug`; optional `cloudSaveKeys` exact/prefix list in `game.json`), keeping foreign keys out of snapshots and untouched during restore. |
 | `v6` | After a cloud restore the snippet drops the game's own `localStorage` writes until the page reloads, so a save written during unload cannot overwrite the restored progress (found on staging: tiny-town-merge saves on unload). |
@@ -96,6 +100,26 @@ Each game follows the version tag in its own `publish.yml`. Published tags are n
 | `v3` | Stamps `dist/game.json` with `version`/`commit` and exports `VITE_GAME_VERSION`, `VITE_GAME_COMMIT`, `VITE_BUILD_DATE` before build/tests. |
 | `v2` | Waits for authoritative DNS after connecting a new subdomain. |
 | `v1` | Initial version. |
+
+## itch.io
+
+With `itch-game` set, a push to `main` releases the same commit on the portal and on `https://gamestoprocrastinateto.itch.io/<itch-game>`. The `publish` job packs the build without catalog files, rejects anything itch.io cannot serve (root-relative addresses, LFS pointers, size limits) and plays it in a cross-origin iframe before either channel is updated. A separate `itch` job then uploads it with the official [butler](https://itch.io/docs/butler/) and waits until the new version is live. That job can be re-run alone if itch.io is down. Re-run only the newest release: an old one stops as outdated, and if a newer `itch` job was waiting, GitHub cancels it and it needs a re-run too. `hidden` and `draft` games are never sent.
+
+```yaml
+    with:
+      itch-game: bee-rush
+      itch-build-command: sh scripts/build-itch.sh
+      itch-dir: work/itch-io/game
+```
+
+itch.io has no API for creating or editing pages, so connect each game once:
+
+1. Create its page by hand: text, cover, screenshots, AI disclosure. itch.io forbids mass-created pages, so add games one at a time.
+2. Push the first build from a trusted machine: `butler push --hidden <package> gamestoprocrastinateto/<itch-game>:html5`. The page keeps playing its current file.
+3. Open the edit page and save it once: until then a hidden browser file shows no checkboxes. Then in one save untick "This file will be played in the browser" on the old ZIP and hide it, unhide the new file and tick it. Reload and check that text, frame size and theme are unchanged.
+4. Add the `BUTLER_API_KEY` secret to the game repository and `itch-game` to its `publish.yml`.
+
+Nothing is uploaded if the channel is missing, the page plays another file or the page cannot be checked, so an unfinished page never receives a stray download. Success means the public page serves the new build number.
 
 ## Game addresses and discovery
 
